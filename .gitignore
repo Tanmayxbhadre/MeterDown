@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.vercel/
+.DS_Store
+*.log
+test-results/
+
+# Private hackathon brief
+HANDOFF.md
+
+# Archived local game history
+/.meterdown-history.git/

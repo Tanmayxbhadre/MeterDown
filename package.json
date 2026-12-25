@@ -1,0 +1,18 @@
+{
+  "name": "meterdown",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "node --env-file-if-exists=.env.local scripts/server.js",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node scripts/browser-test.js"
+  },
+  "devDependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "esbuild": "0.25.12",
+    "lucide": "1.94.0",
+    "playwright": "1.65.1"
+  }
+}

@@ -1,0 +1,8 @@
+.env*
+HANDOFF.md
+.git/
+node_modules
+test-results/
+
+# Archived local game history
+/.meterdown-history.git/
