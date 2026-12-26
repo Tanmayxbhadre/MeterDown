@@ -100,6 +100,9 @@ test('Sarvam proxy with mocked provider, no live credentials or microphone', asy
   const [url, options] = network.mock.calls.at(-1).arguments
   assert.equal(url,'https://api.sarvam.ai/v2/chat/completions')
   assert.equal(JSON.parse(options.body).model,'sarvam-105b-conversations')
+  reply = chat({commands:[],driverResponse:'  Hot chai,\nplease!  '})
+  assert.deepEqual(await send({...body,context:{...context,screen:'playing'},text:'What would you like to drink?'}),
+    {status:200,body:{commands:[],driverResponse:'Hot chai, please!'}})
   reply = chat({ commands: ['left','win'] })
   assert.equal((await send(body)).status, 502)
   reply = chat({ commands: ['left'], driverResponse: '<img src=x>', score: 9999 })
@@ -119,11 +122,14 @@ test('Sarvam proxy with mocked provider, no live credentials or microphone', asy
   assert.equal(tts,'https://api.sarvam.ai/text-to-speech')
   assert.equal(JSON.parse(speech.body).model, 'bulbul:v3')
   assert.equal(JSON.parse(speech.body).language_code, 'mr-IN')
-  assert.equal((await status()).body.remaining, 235)
+  assert.equal((await status()).body.remaining, 234)
   network.mock.mockImplementation(async () => { throw Error('mock-private-value') })
   assert.equal((await send(body)).status, 502)
-  for (let i = 0; i < 18; i++) await send(body)
-  assert.equal((await send(body)).status, 429)
+  for (let i = 0; i < 17; i++) await send(body)
+  const denied=await send(body)
+  assert.equal(denied.status,429)
+  assert.equal(denied.body.error,'minute')
+  assert.ok(denied.body.retry>0&&denied.body.retry<=60)
   assert.equal(network.mock.callCount(), 24)
 })
 
@@ -227,5 +233,87 @@ test('speech metadata follows each turn and menu actions are scoped to the activ
     const result=await send(req,{},'POST',false,proxy)
     assert.equal(result.status,status)
     if(status===200)assert.deepEqual(result.body,{action})
+  }
+})
+
+test('both capture modes normalize recognition and distinguish access errors from silence',async t=>{
+  const key=process.env.SARVAM_API_KEY
+  process.env.SARVAM_API_KEY='mock-private-value'
+  t.after(()=>{if(key===undefined)delete process.env.SARVAM_API_KEY;else process.env.SARVAM_API_KEY=key})
+  const proxy=(await import('../api/voice.js?recognition')).default
+  const {issue,transcribe}=await import('../src/voice/index.js')
+  let status=200
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if(url==='/api/voice'){
+      const result=await send(JSON.parse(init.body),{},'POST',false,proxy)
+      return Response.json(result.body,{status:result.status})
+    }
+    if(init.body.has('keyterms'))assert.ok(JSON.parse(init.body.get('keyterms')).includes('Station'))
+    return Response.json({transcript:status===204?'':'Go\n back.',language_code:'en-IN'},{status:status===204?200:status})
+  })
+  const samples=new Float32Array(16000)
+  const capture=()=>transcribe(samples,new AbortController().signal,'playing')
+  assert.deepEqual((await capture()).text,'Go back.')
+  const once=await send({kind:'listen',pcm:Buffer.alloc(32000).toString('base64')},{},'POST',false,proxy)
+  assert.equal(once.body.text,'Go back.')
+  status=204
+  assert.equal((await capture()).text,'')
+  for(const [code,pattern] of [[403,/access/],[402,/credits/],[429,/limit/],[503,/service unavailable/]]){
+    status=code
+    await assert.rejects(capture(),error=>pattern.test(issue(error)))
+  }
+})
+
+test('delayed, cancelled and failed playback never mask a new turn',async t=>{
+  const client=await import('../src/voice/index.js?playback-test')
+  globalThis.location=new URL(local)
+  let release,plays=0,mode='pending',source
+  globalThis.AudioContext=class{
+    state='suspended'
+    async resume(){this.state='running'}
+    async decodeAudioData(){if(mode==='bad')throw Error();return {}}
+    createBufferSource(){return source={connect(){},start(){plays++},stop(){}}}
+  }
+  t.after(()=>{client.cancel();delete globalThis.AudioContext;delete globalThis.location})
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    if(!init.body)return Response.json({available:true})
+    if(mode==='pending')await new Promise(resolve=>release=resolve)
+    if(mode==='limit')return Response.json({error:'providerLimit'},{status:429})
+    if(mode==='minute')return Response.json({error:'minute',retry:12},{status:429})
+    return Response.json({wav:'UklGRg=='})
+  })
+  const errors=[]
+  const play=()=>client.speak('Where are we going?','en-IN',error=>errors.push(error))
+  const delayed=play()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.ok(client.playbackGuard())
+  client.cancel()
+  release()
+  await delayed
+  assert.equal(plays,0)
+  assert.deepEqual(errors,[])
+  mode='limit';await play()
+  assert.match(errors.pop(),/Sarvam rate limit/)
+  mode='minute';await play()
+  assert.match(errors.pop(),/MeterDown.*12s/)
+  mode='bad';await play()
+  assert.match(errors.pop(),/playback failed/)
+  assert.ok(!client.playbackGuard())
+  mode='good';await play()
+  assert.equal(plays,1)
+  assert.ok(client.talking())
+  source.onended()
+  assert.ok(!client.talking())
+  assert.ok(client.playbackGuard())
+})
+test('destination keyterms are excluded from the bargaining and driving recordings',async t=>{
+  const old=process.env.SARVAM_API_KEY
+  process.env.SARVAM_API_KEY='mock-private-value'
+  t.after(()=>{if(old===undefined)delete process.env.SARVAM_API_KEY;else process.env.SARVAM_API_KEY=old})
+  const proxy=(await import('../api/voice.js?bias')).default
+  const service=t.mock.method(globalThis,'fetch',async()=>Response.json({transcript:'test'}))
+  for(const screen of ['choose','bargain','playing']){
+    await send({kind:'listen',screen,pcm:Buffer.alloc(6400).toString('base64')},{},'POST',false,proxy)
+    assert.equal(service.mock.calls.at(-1).arguments[1].body.has('keyterms'),screen==='choose')
   }
 })

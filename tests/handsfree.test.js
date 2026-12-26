@@ -98,3 +98,48 @@ test('destination selection preserves source words and skips the chat request',a
   assert.deepEqual(await interpret(heard.text,{screen:'choose'}),{action:'ride1'})
   assert.equal(service.mock.callCount(),1)
 })
+
+test('native mic rates yield aligned 16 kHz frames across callback boundaries',async()=>{
+  const {frameConverter}=await import('../src/voice/handsfree.js')
+  for(const rate of [16000,44100,48000]){
+    const frames=[]
+    const convert=frameConverter(rate,f=>frames.push(f))
+    const input=new Float32Array(rate*4).fill(.125)
+    for(let i=0;i<input.length;i+=512)convert(input.subarray(i,i+512))
+    assert.equal(frames.length,125)
+    assert.ok(frames.every(f=>f.length===512&&f.every(x=>x===.125)))
+  }
+})
+
+test('a missing worklet falls back to a live microphone and releases on cancellation',async t=>{
+  const old=globalThis.AudioContext,devices=navigator.mediaDevices
+  t.after(()=>{globalThis.AudioContext=old;navigator.mediaDevices=devices})
+  const node={connect(){},disconnect(){}}
+  let stopped=false
+  const track={stop(){stopped=true}}
+  navigator.mediaDevices={getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}
+  globalThis.AudioContext=class{
+    sampleRate=48000
+    audioWorklet={addModule:async()=>{throw Error('unavailable')}}
+    async resume(){}
+    async close(){this.state='closed'}
+    createMediaStreamSource(){return {connect(){},disconnect(){}}}
+    createScriptProcessor(){return node}
+  }
+  const control=new AbortController()
+  t.after(()=>control.abort())
+  const feed=detector(true)
+  let clip
+  await openMic(control.signal,frame=>{
+    const result=feed(frame)
+    if(result instanceof Float32Array)clip=result
+  },assert.fail)
+  for(let i=0;i<32;i++){
+    const samples=new Float32Array(2048).fill(i>=6&&i<16?.006:0)
+    node.onaudioprocess({inputBuffer:{getChannelData:()=>samples}})
+  }
+  assert.ok(clip?.some(v=>v>0))
+  control.abort()
+  assert.equal(stopped,true)
+  assert.equal(node.onaudioprocess,null)
+})
