@@ -17,7 +17,7 @@ const lines={
   jam:['Two seconds, let them pass.', 'दो सेकंड, जाने दो उनको।', 'दोन सेकंद, त्यांना जाऊ द्या.'],
   turn:['Time to turn. Which way?', 'अब मुड़ना है। किधर?', 'आता वळायचं आहे. कुठे?'],
   returned:['Back at the crossing.','लो भैया, वापस आ गए।','आलो दादा, मागच्या चौकात.'],
-  arrived:['Stopped here, boss.', 'यहाँ रोक दिया, भाई।', 'इथे थांबलो, साहेब.'],
+  arrived:['At the crossing. Which way?', 'चौराहा आ गया। अब किधर?', 'चौकात आलो. आता कुठे?'],
   won:['Destination aa gaya, boss!', 'आ गए, भाई!', 'पोहोचलो साहेब!'],
   budget:['That detour cost us the fare.', 'किराया ज़्यादा हो गया।', 'भाडं जास्त झालं.'],
   timeout:['We ran out of time!', 'समय ख़त्म!', 'वेळ संपली!']
@@ -54,7 +54,7 @@ function haggle(ride,lang,amount){
   counters.set(ride,(index+1)%variants.length)
   return (amount?`₹${amount}? `:'')+local(variants[index],lang)
 }
-export function conversation(text,ride,lang){
+export function conversation(text,ride,lang,includeSmallTalk=true){
   const q=text.trim().normalize('NFC').toLowerCase().replace(/[०-९]/g,n=>String(n.charCodeAt(0)-2406))
     .replace(/[?!.।,]+/g,' ').replace(/\s+/g,' ').trim()
     .replace(/^(?:(?:raju|bhai|bhaiya|dada|दादा|राजू|भैया|भाई) )+/,'')
@@ -65,7 +65,7 @@ export function conversation(text,ride,lang){
     if(offer)return haggle(ride,lang,Number(offer[1]))
     if(/^(?:please |थोडं |थोडे |थोड़ा |thoda |थोडं भाडं |भाडं |किराया )?(?:reduce (?:it|the fare)|lower the fare|any discount|too expensive|too much|कमी करा|कम करो|कमी होईल का|kami kara|kam karo|महाग आहे|महंगा है)(?: a little| please| ना| na)?$/.test(q))return haggle(ride,lang)
     if(/^(?:why (?:did you stop|are we stopped)|क्यों रुके|का थांबलात|का थांबला|ka thambla|kyu ruke)$/.test(q)){
-      if(ride.hold)return local(['You asked me to stop. Say “go” when ready.','आपने रोका था। चलना है तो बोलो, चलो।','तुम्ही थांबायला सांगितलं होतं. निघायचं असेल तर “चला” म्हणा.'],lang)
+      if(ride.hold)return local(['You asked me to stop. Say “resume” when ready.','आपने रोका था। चलना है तो बोलो, राजू चलो।','तुम्ही थांबायला सांगितलं होतं. निघायचं असेल तर “राजू चला” म्हणा.'],lang)
       if(ride.delay)return say('traffic',lang)
       if(ride.leg||ride.queue.length||ride.cruise)return local(['We’re on the move!','चल तो रहे हैं भैया!','चाललोय की दादा!'],lang)
       return conversation('which way',ride,lang)
@@ -91,8 +91,8 @@ export function conversation(text,ride,lang){
       uturn:['We need to turn back.','हमें वापस मुड़ना होगा।','आपल्याला मागे वळावं लागेल.']
     }[turn],lang)
   }
-  if(/^(thanks|thank you|धन्यवाद|शुक्रिया|आभारी आहे|shukriya)( raju| राजू)?$/.test(q))return reaction('thanks',lang)
-  if(/how are you|कैसे हो|kaise ho|कसे आहात|कसा आहेस|kasa ahes/.test(q))return reaction('hello',lang)
+  if(includeSmallTalk&&/^(thanks|thank you|धन्यवाद|शुक्रिया|आभारी आहे|shukriya)( raju| राजू)?$/.test(q))return reaction('thanks',lang)
+  if(includeSmallTalk&&/how are you|कैसे हो|kaise ho|कसे आहात|कसा आहेस|kasa ahes/.test(q))return reaction('hello',lang)
   if(/how (far|much further)|distance left|कितनी दूर|कितना दूर|किती दूर|किती अंतर|किती बाकी|kitna door|kitni dur|kiti dur|kiti baki/.test(q)){
     const extra=ride.leg?.returning?ride.leg.fraction*(1-ride.leg.t):-(ride.leg?.t||0)
     const metres=Math.round((ride.suggestedPath.length-1+extra)*250)

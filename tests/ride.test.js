@@ -103,7 +103,7 @@ test('college route responds to new turns while moving, eases in and stops at th
   assert.equal(ride.score, score)
 })
 
-test('stop freezes a leg and discards later directions, then speed resumes the current road', () => {
+test('stop freezes a leg and discards later directions, speed cannot restart the current road', () => {
   const ride = acceptedRide()
   ride.order(['straight','right'])
   ride.tick(1)
@@ -113,6 +113,8 @@ test('stop freezes a leg and discards later directions, then speed resumes the c
   assert.deepEqual(ride.pose(), atStop)
   assert.equal(ride.time, remaining - 2)
   assert.equal(ride.target, places.temple)
+  assert.equal(ride.order(['slow']), 'stopped')
+  assert.equal(ride.order(['resume']), 'go')
   assert.equal(ride.order(['slow']), 'slow')
   ride.tick(.2)
   assert.ok(ride.pose().x > atStop.x)
@@ -159,7 +161,8 @@ test('negotiation allows a counteroffer but rejects directions until agreement',
 for (const id of [1,2]) {
   test(missions[id].title + ' interrupts the first route and permits a detour', () => {
     const ride = new Ride(id)
-    assert.equal(ride.order(['offer:' + ride.m.min]), 'agreed')
+    assert.equal(ride.order(['offer:' + ride.m.min]), 'proposed')
+    assert.equal(ride.order(['accept']),'agreed')
     assert.equal(ride.order([ride.m.end]), 'go')
     const first = route(ride.n,ride.goal)
     assert.equal(nextEvent(ride), id===1 ? 'wedding' : 'traffic')
@@ -190,10 +193,12 @@ for (const id of [1,2]) {
 test('faster navigation and bargaining improve scores, canceled turns earn no points', () => {
   function finish(id, price, commands, delay=0, cancel=false) {
     const ride = new Ride(id)
-    ride.order([price||'accept'])
+    if(price!=='accept'&&price)ride.order([price])
+    ride.order(['accept'])
     if (cancel) {
       ride.order(['straight','left','right'])
       ride.order(['stop'])
+      ride.order(['resume'])
     }
     ride.tick(delay)
     ride.order(commands)
@@ -233,8 +238,9 @@ test('the Go shortcut resumes a stopped leg even when the next junction has no r
   assert.equal(ride.order(['left']), 'go')
   ride.tick(1)
   assert.equal(ride.order(['stop']), 'stopped')
-  assert.equal(ride.order(['straight']), 'go')
-  assert.equal(nextEvent(ride), 'turn')
+  assert.equal(ride.order(['straight']), 'stopped')
+  assert.equal(ride.order(['resume']), 'go')
+  assert.equal(nextEvent(ride), 'arrived')
   assert.equal(ride.n, 0)
   assert.equal(ride.distance, 250)
 })
@@ -303,7 +309,7 @@ test('changing destination cancels automatic routing only after validation',()=>
   assert.equal(ride.manual,0)
 })
 
-test('resume after stopping follows the open route through both mission interruptions',()=>{
+test('resume stops at the junction and explicit routing handles both mission interruptions',()=>{
   for(const id of [1,2]){
     const ride=new Ride(id)
     ride.order(['accept'])
@@ -313,9 +319,11 @@ test('resume after stopping follows the open route through both mission interrup
     ride.tick(.5)
     assert.deepEqual(ride.pose(),pose)
     assert.equal(ride.order(['resume']),'go')
+    assert.equal(nextEvent(ride),'arrived')
+    ride.order([ride.m.end])
     assert.equal(nextEvent(ride),id===1?'wedding':'traffic')
     const expected=route(ride.n,ride.goal,ride.blocked)
-    assert.equal(ride.order(['resume']),'go')
+    assert.equal(ride.order([ride.m.end]),'go')
     assert.equal(ride.order(['resume']),'go')
     assert.deepEqual(ride.queue,expected)
     if(id===2){
@@ -326,4 +334,21 @@ test('resume after stopping follows the open route through both mission interrup
     assert.equal(ride.wrong,0)
     assert.equal(ride.manual,0)
   }
+})
+
+test('a stop at a blocked crossing can be released without forcing an illegal turn',()=>{
+  const ride=new Ride(1)
+  ride.order(['accept'])
+  ride.order(['market'])
+  assert.equal(nextEvent(ride),'wedding')
+  const pose=ride.pose()
+  ride.order(['stop'])
+  for(const cmd of ['market','fast','straight','uturn','left']){
+    assert.equal(ride.order([cmd]),'stopped')
+    ride.tick(1)
+    assert.deepEqual(ride.pose(),pose)
+  }
+  assert.equal(ride.order(['resume']),'turn')
+  assert.equal(ride.hold,false)
+  assert.equal(ride.order([ride.hint]),'go')
 })

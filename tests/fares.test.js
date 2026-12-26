@@ -20,14 +20,14 @@ test('all rides require agreement and repeated refusals never exceed the floor o
       assert.equal(ride.phase,'bargain')
     }
     assert.equal(ride.deal,ride.m.min)
-    assert.equal(ride.order(fareIntent('yes')),'agreed')
+    assert.equal(ride.order(fareIntent('let’s go')),'agreed')
     assert.equal(ride.phase,'drive')
   }
 })
 
 test('fare language and counteroffers follow the passenger across six languages',async()=>{
   for(const [lang,no,yes] of [
-    ['en-IN','No','Yes'],['hi-IN','नहीं, कम में चलो।','हाँ'],['mr-IN','नाही दादा, कमी करा','हो चालेल'],
+    ['en-IN','No','Let’s go'],['hi-IN','नहीं, कम में चलो।','हाँ चलो'],['mr-IN','नाही दादा, कमी करा','हो चालेल'],
     ['gu-IN','ના','હા'],['bn-IN','না','হ্যাঁ'],['ta-IN','வேண்டாம்','சரி']
   ]){
     const ride=new Ride(2)
@@ -50,7 +50,7 @@ test('explicit offers preserve the amount and cannot increase the current quote'
   for(const text of ['१२०','১২০','૧૨૦','௧௨௦','भाई 120 में चलो'])assert.deepEqual(fareIntent(text),['offer:120'])
   assert.deepEqual(fareIntent('195 में नहीं चलना'),['discount'])
   ride.order(['discount'])
-  assert.equal(ride.order(['offer:160']),'agreed')
+  assert.equal(ride.order(['offer:160']),'proposed')
   assert.equal(ride.fare,140)
 })
 
@@ -104,7 +104,7 @@ test('recent spoken replies ignore punctuation changes and reset for a new ride'
 
 test('clear departure phrases accept the displayed fare and move on the next tick',async()=>{
   for(const id of [0,1,2]){
-    for(const phrase of ['Go, go, go.', 'GO!', 'ठीक आहे, चला.', 'चला चला चला','ठीक है, चलो', 'चलो चलो','गो गो गो','हो, चला','okay, let’s go','yes']){
+    for(const phrase of ['Go, go, go.', 'GO!', 'ठीक आहे, चला.', 'चला चला चला','ठीक है, चलो', 'चलो चलो','गो गो गो','हो, चला','okay, let’s go','राजू चलो']){
       const ride=new Ride(id)
       const {commands}=await interpret(phrase,context)
       assert.deepEqual(commands,['accept'])

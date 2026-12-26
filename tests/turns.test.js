@@ -45,7 +45,7 @@ test('all three missions accept a counteroffer, stop mid-block, resume, clear de
     r.order(['resume'])
     for(let i=0;i<1000&&r.phase==='drive';i++){
       const event=r.tick(.1)
-      if(['traffic','wedding'].includes(event))r.order(['resume'])
+      if(['arrived','traffic','wedding'].includes(event))r.order([r.m.end])
     }
     assert.equal(r.phase,'won')
     assert.equal(r.wrong,0)

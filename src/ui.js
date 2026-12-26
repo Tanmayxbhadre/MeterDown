@@ -49,7 +49,7 @@ export function hud(ride,wide){
     <path fill="#e69453" d="M11 17Q21 3 37 17L35 31Q24 45 13 31Z"/>
     <path fill="#29202b" d="M11 25Q1 6 19 6Q38 0 38 15L36 25L33 16Q19 19 15 15ZM24 27Q15 25 15 33L24 30L33 33Q33 25 24 27"/>
     <path fill="#191c32" d="M12 19H36L34 24Q28 29 25 21H23Q21 29 14 24Z"/>
-    <path d="M21 33Q24 36 27 33" stroke="#fff5d2" stroke-width="1.6" fill="none"/></svg>Raju</div><div id="words" aria-live="polite"></div></div>
+    <path d="M21 33Q24 36 27 33" stroke="#fff5d2" stroke-width="1.6" fill="none"/></svg>Raju</div><div id="words" aria-live="polite"></div><button type="button" data-act="repeat" id="repeat" aria-label="Skip or replay Raju’s reply" hidden>${icon('sound',17)}</button></div>
     ${ride.phase==='drive'?'<button type="button" id="follow" data-act="resume" hidden>Follow route</button>':''}
     <div id="transcript" hidden></div>
     <div id="command" class="command">

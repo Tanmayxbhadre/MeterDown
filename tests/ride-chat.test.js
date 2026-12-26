@@ -47,6 +47,6 @@ test('The next-turn answer uses the upcoming crossing and explains a deliberate 
   ride.tick(1)
   assert.match(conversation('Raju, which way?',ride,'en-IN'),/Left/)
   ride.order(['stop'])
-  assert.match(conversation('why did you stop?',ride,'en-IN'),/say “go”/i)
+  assert.match(conversation('why did you stop?',ride,'en-IN'),/say “resume”/i)
   assert.equal(ride.hold,true)
 })

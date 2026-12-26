@@ -1,4 +1,4 @@
-import {speechTurns,wantsResume} from './voice/turns.js'
+import {speechTurns,wantsResume,incidental,explicitRoute} from './voice/turns.js'
 import {replyHistory} from './game/dialogue.js'
 import {fareLine,fareLanguage,fareIntent} from './voice/fares.js'
 import {detector,openMic} from './voice/handsfree.js'
@@ -6,7 +6,7 @@ import {promptFor} from './voice/prompts.js'
 import {Ride,missions} from './game/ride.js'
 import {replyLanguage,requestedLanguage,stopNow,backNow} from './voice/language.js'
 import {say,reaction,conversation,routeReply} from './game/lines.js'
-import {names} from './game/roads.js'
+import {names,places} from './game/roads.js'
 import * as voice from './voice/index.js'
 import {createView} from './world/view.js'
 import {homeScreen,select,icon,round,btn,choose,hud,map,results,clock} from './ui.js'
@@ -15,7 +15,7 @@ const $=id=>document.getElementById(id)
 const modal=$('modal'),ui=$('ui'),draw=createView()
 let ride=new Ride(),home=true,wide=false,night=true,sound=true,lang='en-IN',consent=false,ready=false
 let session=0,recordTimer,toastTimer,state='',previous='',screen='',lastTick=performance.now()
-let fareLang, hands=null
+let fareLang, hands=null,lastReply
 let canSpeak=replyHistory()
 function languageFor(text,detected){
   lang=replyLanguage(text,detected,lang)
@@ -30,8 +30,7 @@ function bargain(text){
   order(commands)
   return true
 }
-function respond(text){
-  const answer=requestedLanguage(text)?reaction('language',lang):conversation(text,ride,lang)
+function respond(text,answer){
   if(!answer)return false
   previous=text
   message('chat',answer)
@@ -91,13 +90,30 @@ function start(id){
   update()
   message(ride.phase==='bargain'?'price':'intro')
 }
-function message(event,override){
-  const bargaining=['price','counter','agreed','clarify','final','belowMinimum'].includes(event)
+function playback(text,language){
+  lastReply={text,language}
+  const button=modal.open?modal.querySelector('[data-act=repeat]'):$('repeat')
+  if(button)button.hidden=false
+  const note=modal.open?modal.querySelector('#audioNote'):null
+  if(note)note.textContent=text
+  void voice.speak(text,language,reason=>{
+    if(note)note.textContent=text+' · '+reason
+    else toast(reason)
+    canSpeak=replyHistory()
+  })
+}
+function message(event,override,offer){
+  const bargaining=['price','proposed','counter','agreed','clarify','final','belowMinimum'].includes(event)
   const voiceLang=bargaining?(fareLang||lang):lang
-  let text=override||(bargaining?fareLine(ride,event,voiceLang):say(event,lang))
+  let text=override||(bargaining?fareLine(ride,event,voiceLang,offer):say(event,lang))
   if(hands&&screen==='results')text+=' '+ride.score+' '+promptFor('results',lang)
   $('words').textContent=text
-  if(!['jam','returned','arrived'].includes(event)&&consent&&sound&&!state&&(screen==='results'||hands?.label!=='Hearing you')&&canSpeak(text,bargaining))void voice.speak(text,voiceLang)
+  if(consent&&sound&&!modal.open){
+    lastReply={text,language:voiceLang}
+    if($('repeat'))$('repeat').hidden=false
+  }
+  if(event==='arrived'&&voice.playbackGuard())return
+  if(!['jam','returned'].includes(event)&&consent&&sound&&!state&&(screen==='results'||hands?.label!=='Hearing you')&&canSpeak(text,bargaining))playback(text,voiceLang)
 }
 function update(){
   if(home)return
@@ -111,14 +127,15 @@ function update(){
   mic.innerHTML=icon(busy?'stop':'mic',23)+'<span>'+(busy?'Send':state?'Cancel':'Talk to Raju')+'</span>'
   mic.setAttribute('aria-label',busy?'Finish recording':'Talk to Raju')
   if(hands&&!modal.open)showMic(hands.label)
+  for(const button of ui.querySelectorAll?.('.turn')||[])button.disabled=ride.hold&&button.dataset.act!=='stop'
   const hint=ride.hint
   const follow=$('follow')
   if(follow){
-    follow.hidden=!!(ride.leg&&!ride.hold||ride.queue.length||ride.cruise||ride.delay)
+    follow.hidden=!!(ride.leg&&!ride.hold||ride.queue.length||ride.cruise||ride.delay||ride.departing)
     follow.textContent=ride.hold?'Resume ride':ride.blocked.length?'Take detour':'Follow route'
   }
   const status={record:'Listening… Tap to send',wait:'Getting ready…',thinking:'Asking Raju…'}[state]
-  $('guidance').innerHTML=status||(ride.phase==='bargain'?(ride.deal===ride.m.min?'Say go · ₹':'Raju asks ₹')+ride.deal:
+  $('guidance').innerHTML=status||(ride.phase==='bargain'?(ride.deal===ride.m.min?'Let’s go · ₹':'Raju asks ₹')+ride.deal:
     ride.hold?'Stopped':ride.leg?.returning?'Turning back':ride.delay?'Traffic · '+Math.ceil(ride.delay)+'s':
     !hint?'Heading to '+names[ride.m.end]:
     ride.cruise&&hint==='straight'?'Cruising':
@@ -126,9 +143,9 @@ function update(){
   const transcript=$('transcript')
   transcript.textContent=previous;transcript.hidden=!previous
 }
-function order(commands){
+function order(commands,driverResponse){
   const phase=ride.phase,code=ride.order(commands)
-  if(phase!==ride.phase||code==='counter')ui.innerHTML=hud(ride,wide)
+  if(phase!==ride.phase||code==='counter'||code==='proposed')ui.innerHTML=hud(ride,wide)
   const turn=commands.length===1&&['straight','left','right','uturn'].includes(commands[0])?commands[0]:null
   let event=code
   if(code==='price')event='clarify'
@@ -137,7 +154,7 @@ function order(commands){
   if(commands[0]==='resume'&&ride.target===ride.goal){
     answer=ride.blocked.length?reaction('detour',lang):routeReply([ride.m.end],ride,lang)
   }
-  message(event,code==='go'?answer:undefined)
+  message(event,code==='go'?(driverResponse||answer):undefined,commands[0]?.startsWith('offer:')?Number(commands[0].slice(6)):undefined)
   update()
 }
 function pause(){
@@ -149,9 +166,9 @@ function help(){
   dialog('help',`<small>Passenger guide</small><h2>How to play</h2>
   <div class="tips">
   <p>${icon('route')}<span>Follow the yellow dots. Directions are relative to Raju’s auto. Say straight once to cruise until a turn is needed. Name a destination to follow the whole route.</span></p>
-  <p>${icon('mic')}<span>Choose Play by voice or tap Talk to Raju for hands-free play. Say “pause”, “resume” or “stop listening”. Say “go” to resume or take a detour. Try “Seedha jao, phir left, then right.”</span></p>
+  <p>${icon('mic')}<span>Choose Play by voice or tap Talk to Raju for hands-free play. Say “pause”, “resume” or “stop listening”. Say “resume” to reach the next junction or “take a detour” to follow the route. Try “Seedha jao, phir left, then right.”</span></p>
   <p>${icon('type')}<span>Type a direction or landmark. Arrow keys or WASD steer, ↓ turns around, Space stops. Press Enter to type.</span></p>
-  <p>${icon('fare')}<span>Say no to bargain, name your price or say “go” to accept and start driving. Each wrong turn costs ₹5. Calling turns yourself earns bonus points.</span></p>
+  <p>${icon('fare')}<span>Say no to bargain, name your price or say “let’s go” to accept and drive to the first junction. Each wrong turn costs ₹5. Calling turns yourself earns bonus points.</span></p>
   </div>${btn('close','Got it','primary full')}`)
 }
 function input(show=true){
@@ -169,15 +186,38 @@ async function command(text,detected){
 }
 async function dispatch(text,detected,stale,manual=false){
   const where=voiceScreen()
+  const weakReply=/^(?:fine|sure|go|गो|जा|जाओ|चला|चलो|chala|chalo|ठीक है|ठीक आहे)[.!। ]*$/i.test(text.trim())
+  if(incidental(text)||(hands&&weakReply&&['playing','bargain'].includes(where))){
+    if(where==='bargain'||where==='playing'){
+      previous=text;update()
+      if(where==='bargain'||ride.hold)toast(where==='bargain'?'Say “let’s go”, “राजू चलो” or “राजू चला” to agree.':'Still stopped. Say “resume” or tap Resume ride.')
+    }
+    return
+  }
   languageFor(text,detected)
   const inRide=where==='playing'||where==='bargain'
   if(where==='playing'){
-    const immediate=stopNow(text)?'stop':backNow(text)?'uturn':wantsResume(text)?'resume':null
+    const immediate=stopNow(text)?'stop':explicitRoute(text)?(ride.hold?null:ride.m.end):
+      backNow(text)?'uturn':wantsResume(text)?'resume':null
     if(immediate){previous=text;order([immediate]);return}
   }
-  if(bargain(text)||inRide&&respond(text))return
+  if(bargain(text))return
+  if(inRide){
+    const immediate=requestedLanguage(text)?reaction('language',lang):conversation(text,ride,lang,!consent)
+    if(respond(text,immediate))return
+  }
   if(requestedLanguage(text)){promptMenu();return}
-  const context={screen:where,lang,at:ride.here,destination:ride.m.end,negotiating:ride.phase==='bargain',fare:ride.fare,previous:home?'':previous}
+  const context={screen:where,handsFree:!!hands,stopped:ride.hold,lang,at:ride.here,destination:ride.m.end,negotiating:ride.phase==='bargain',fare:ride.fare,previous:home?'':previous}
+  // Keep fare decisions local. A misheard destination must never revive an old offer.
+  const direct=voice.local(text,context)
+  if(where==='bargain'&&!direct.action){previous=text;order([]);return}
+  if(where==='playing'&&ride.hold&&!direct.action){
+    previous=text;message('stopped');update();return
+  }
+  if(where==='playing'&&hands&&!/[?]|\b(?:what|how|where|why|which)\b|कहाँ|कुठे/i.test(text)&&direct.commands?.length===1&&Object.hasOwn(places,direct.commands[0])&&
+    !/\b(?:go|take|drive|to|chalo|chala|jao|raju|le chalo)\b|चल|जा|ले लो|राजू|घ्या/i.test(text)){
+    previous=text;update();toast('Say “go to” and the place, or tap Follow route.');return
+  }
   if(manual){state='thinking';update()}
   const result=consent?await voice.interpret(text,context):voice.local(text,context)
   if(stale())return
@@ -197,7 +237,15 @@ async function dispatch(text,detected,stale,manual=false){
   }else if(key==='recap')modal.querySelector('details').open=true
   else if(key==='begin')action('ride'+shared)
   else if(key)action(key)
-  else if(inRide){previous=text;order(result.commands)}
+  else if(inRide){
+    if(!result.commands?.length){
+      if(result.chatUnavailable)toast('AI reply unavailable. '+result.reason)
+      if(respond(text,result.driverResponse||conversation(text,ride,lang)))return
+    }
+    previous=text
+    if(hands&&result.commands?.length&&!direct.commands?.length){order([]);return}
+    order(result.commands,result.driverResponse)
+  }
   else if(where==='choose')retryChoice()
   else promptMenu()
 }
@@ -207,7 +255,7 @@ async function microphone(){
     const id=session
     state='thinking';update()
     try{const heard=await voice.finish(true);if(id===session)await command(heard.text,heard.lang)}
-    catch{if(id===session){interrupt();toast('Couldn’t hear that. Try typing.');input()}}
+    catch(error){if(id===session){interrupt();toast(voice.issue(error))}}
     return
   }
   if(state){interrupt();return}
@@ -217,7 +265,7 @@ async function microphone(){
     if(id!==session)return
   }
   if(!ready){
-    dialog('offline',`<small>Local play</small><h2>Voice is offline</h2><p>Use the keyboard or touch controls. For Sarvam voice, configure the server key and open the game on localhost or HTTPS.</p>${btn('manual','Type directions','primary full')}`)
+    dialog('offline',`<small>Local play</small><h2>Voice is offline</h2><p>${voice.offlineReason()}</p>${btn('manual','Type directions','primary full')}`)
     return
   }
   if(!consent){
@@ -233,8 +281,8 @@ async function microphone(){
     if(id!==session)return
     state='record';update()
     recordTimer=setTimeout(microphone,8000)
-  }catch{
-    if(id===session){interrupt();toast('Mic unavailable. Check permission or type instead.');input()}
+  }catch(error){
+    if(id===session){interrupt();toast(voice.issue(error))}
   }
 }
 function finish(reason){
@@ -290,10 +338,15 @@ function action(key){
       if(!home&&!hands){close();action('mic');break}
       if(hands){endHands('Voice off');break}
       dialog('handsConsent',`<small>Hands-free play</small><h2>Talk to Raju</h2>
-      <p>Say “College”, “बाज़ार चलो” or “स्टेशनला चला”. Speak naturally and pause to send. Raju can reply in English, Hindi or Marathi.</p>
+      <p>Say “College”, “बाज़ार चलो” or “स्टेशनला चला”. Speak naturally and pause to send. Wait for Listening. Tap Skip audio to interrupt Raju.</p>
       <p>The mic stays active across screens. Sarvam receives detected speech (including nearby voices) in clips up to 8 seconds, commands, prior context and replies. We don’t save audio.</p>
       <p>Tap × or say “stop listening”. Voice turns off when you leave the tab or after 45 seconds without a command.</p>
-      <div class="stack">${btn('enableHands','Enable microphone','primary')}${btn('missions','Use buttons instead','link')}</div>`)
+      <div class="stack">${btn('enableHands','Enable microphone','primary')}${btn('preview',icon('sound',18)+'Hear Raju first','secondary')}<span id="audioNote" role="status"></span>${btn('missions','Use buttons instead','link')}</div>`)
+      break
+    case 'preview':
+      voice.enablePlayback()
+      if(voice.talking()||voice.preparing())voice.quiet()
+      else playback(promptFor('choose',lang),lang)
       break
     case 'enableHands':void beginHands();break
     case 'mic':
@@ -302,7 +355,11 @@ function action(key){
       else {consent=false;void microphone()}
       break
     case 'allow':consent=true;close();void microphone();break
-    case 'resume':interrupt();previous='';order(['resume']);break
+    case 'resume':interrupt();previous='';order([ride.hold?'resume':ride.m.end]);break
+    case 'repeat':
+      if(!lastReply||!consent)break
+      if(voice.talking()||voice.preparing()){voice.quiet();break}
+      interrupt();sound=true;voice.enablePlayback();playback(lastReply.text,lastReply.language);break
     case 'manual':close();input();break
     case 'share':case 'challenge':void share(key==='challenge');break
   }
@@ -336,7 +393,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.target.tagName==='INPUT'){if(e.key==='Escape')input(false);return}
   const key={arrowup:'straight',w:'straight',arrowright:'right',d:'right',arrowleft:'left',a:'left',arrowdown:'uturn',s:'uturn',' ':'stop',escape:'pause',m:'map',v:'mic',enter:'type'}[e.key.toLowerCase()]
-  if(key){e.preventDefault();action(key)}
+  if(key){e.preventDefault();action(ride.hold&&key==='straight'?'resume':key)}
 })
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
@@ -398,6 +455,8 @@ function endHands(note){
   consent=false
   interrupt()
   modal.querySelector('.liveMic')?.remove()
+  modal.querySelector('[data-act=repeat]')?.remove()
+  if($('repeat'))$('repeat').hidden=true
   if(home)ui.innerHTML=homeScreen(lang,sound,night)
   else ui.querySelector('[data-act=mic]')?.classList.remove('liveMic')
   if(note){
@@ -411,7 +470,14 @@ function endHands(note){
 }
 function promptMenu(){
   const text=promptFor(voiceScreen(),lang)
-  if(hands?.ready&&sound&&text)void voice.speak(text,lang)
+  if(!hands?.ready||!text)return
+  if(modal.open){
+    if(!modal.querySelector('#audioNote'))modal.querySelector('h2').insertAdjacentHTML('afterend','<p id="audioNote" role="status"></p>'+btn('repeat','Replay question','secondary full'))
+    $('audioNote').textContent=text
+  }
+  lastReply={text,language:lang}
+  if(sound)playback(text,lang)
+  else if(modal.open)$('audioNote').textContent=text+' · Sound off'
 }
 async function beginHands(){
   close();interrupt()
@@ -420,24 +486,26 @@ async function beginHands(){
   voice.enablePlayback()
   const current=hands={turns:speechTurns(),controller:new AbortController(),label:'Starting…',ready:false}
   showMic(current.label)
-  const fail=()=>{if(hands===current)endHands('Voice stopped. Check mic permission and your connection.')}
+  const fail=error=>{if(hands===current)endHands(voice.issue(error))}
   try{
     if(!await voice.available()){
-      if(hands===current)endHands('Voice offline. Check the server key or play with buttons.')
+      if(hands===current)endHands(voice.offlineReason())
       return
     }
     if(hands!==current)return
     await openMic(current.controller.signal,frames=>{
       if(hands!==current||!current.ready)return
       const driving=voiceScreen()==='playing'
-      if(state||$('command')?.classList.contains('typing')){
+      // Never submit a playback echo. While driving, an intentional new
+      // command can still cancel a slow synthesis before playback starts.
+      if((voice.playbackGuard()&&(!driving||!voice.preparing()))||(!driving&&current.turns.pending)||state||$('command')?.classList.contains('typing')){
         current.after=performance.now()+90
         current.detect=null
         return
       }
       if(performance.now()<current.after)return
       current.detect??=detector(driving)
-      const clip=current.detect(frames,voice.talking())
+      const clip=current.detect(frames)
       if(clip==='speech'){
         if(current.label!=='Hearing you'){
           current.turns.cancel()
@@ -460,14 +528,14 @@ async function beginHands(){
     if(home&&!modal.open)action('missions')
     else if(!modal.open&&!home&&ride.phase==='bargain')message('price')
     else promptMenu()
-  }catch{fail()}
+  }catch(error){fail(error)}
 }
 function retryChoice(){
   const line=promptFor('retry',lang)
   const heading=modal.querySelector('h2')
   heading.textContent='1 College · 2 Bazaar · 3 Station'
   heading.style.fontSize='18px'
-  if(sound)void voice.speak(line,lang)
+  if(sound)playback(line,lang)
 }
 async function handleSpeech(current,clip,signal){
   const id=session,where=voiceScreen()
@@ -490,10 +558,10 @@ async function handleSpeech(current,clip,signal){
   }catch(error){
     if(stale())return
     current.errors=(current.errors||0)+1
-    if(error?.message?.includes('limit reached'))endHands(error.message)
-    else if(current.errors>=2)endHands('Speech unavailable. Reconnect or use the controls.')
-    else if(where==='choose')retryChoice()
-    else toast('Connection issue. Still listening…')
+    const note=voice.issue(error)
+    if(current.errors>=2||['minute','daily','providerLimit','limit','access','credits','format'].includes(error?.voiceIssue))endHands(note)
+    else if(modal.open)modal.querySelector('h2').textContent=note
+    else toast(note)
   }finally{
     if(current.turns.finish(signal)){
       current.brake=false
@@ -504,7 +572,9 @@ async function handleSpeech(current,clip,signal){
 function refreshHands(t){
   if(!hands)return
   if(hands.ready&&t-hands.last>45000)return endHands('Voice off after 45 seconds without a command')
-  const label=voice.talking()?'Raju speaking':$('command')?.classList.contains('typing')?'Mic paused':hands.label
+  const repeat=modal.open?modal.querySelector('[data-act=repeat]'):$('repeat')
+  if(repeat&&modal.open)repeat.textContent=voice.talking()||voice.preparing()?'Skip audio':'Replay question'
+  const label=voice.preparing()?'Loading audio':voice.talking()?'Raju speaking':voice.playbackGuard()?'Mic paused':$('command')?.classList.contains('typing')?'Mic paused':hands.label
   const button=modal.open?modal.querySelector('.liveMic'):ui.querySelector(home?'[data-act=hands]':'[data-act=mic]')
   if(button&&button.textContent!==label)showMic(label)
 }

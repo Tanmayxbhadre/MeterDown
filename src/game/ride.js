@@ -11,7 +11,7 @@ export class Ride {
   constructor(id=0) {
     const m=missions[id]
     Object.assign(this,{id,m,n:places[m.start],goal:places[m.end],d:m.dir,seconds:0,queue:[],credits:[],blocked:[],path:[places[m.start]],wrong:0,turns:0,
-      deal:m.quote,phase:'bargain',rounds:0,retraced:0,leg:null,speed:1,hold:false,delay:0,event:'',manual:0,cruise:false,rolling:false})
+      deal:m.quote,phase:'bargain',rounds:0,retraced:0,leg:null,speed:1,hold:false,delay:0,event:'',manual:0,cruise:false,rolling:false,departing:false})
   }
   get fare(){return this.deal+this.wrong*5}
   get time(){return Math.max(0,Math.ceil(this.m.limit-this.seconds))}
@@ -64,28 +64,37 @@ export class Ride {
       if(c!=='accept'){
         if(!/^offer:[1-9]\d{0,2}$/.test(c))return 'price'
         this.deal=Math.min(Number(c.slice(6)),this.deal)
+        return 'proposed'
       }
       // Every pickup faces the first open stretch. Start without another command.
       this.phase='drive'
-      this.cruise=true
+      this.departing=true
       return 'agreed'
     }
     if(this.phase!=='drive')return 'ended'
-    // "Continue" follows the dots, including a detour. Repeating it must not
-    // append another route, discard an explicit turn, or skip a traffic delay.
+    // An agreement or resume covers one block only. Only an explicit
+    // destination or the Follow route button authorizes automatic turns.
     if(cmds.length===1&&cmds[0]==='resume'){
       if(this.queue.length||(!this.hold&&this.leg))return 'go'
-      return this.order([this.m.end])
+      if(!this.leg&&neighbor(this.n,this.d,this.blocked)===null){
+        // Release the brake at a dead end without picking a turn for the player.
+        this.hold=false
+        return 'turn'
+      }
+      this.hold=false
+      this.departing=!this.leg
+      return 'go'
     }
+    if(this.hold&&cmds[0]!=='stop')return 'stopped'
     if(cmds.includes('stop')&&cmds.indexOf('stop')!==cmds.length-1)return 'invalid'
     if(cmds[0]==='stop'){
-      this.hold=true;this.cruise=false;this.rolling=false; this.queue=[];this.credits=[];return 'stopped'
+      this.departing=false;this.hold=true;this.cruise=false;this.rolling=false; this.queue=[];this.credits=[];return 'stopped'
     }
     if(cmds.length===1&&cmds[0]==='uturn'){
       if(!this.leg&&neighbor(this.n,(this.d+2)%4,this.blocked)===null)return 'invalid'
       // Cancel future waypoints. Mid-block, turn from the live position instead
       // of completing the outward block or visiting a queued destination first.
-      this.queue=[];this.credits=[];this.cruise=false;this.rolling=false
+      this.departing=false;this.queue=[];this.credits=[];this.cruise=false;this.rolling=false
       this.hold=false;this.delay=0
       if(this.leg?.returning)return 'go'
       if(this.leg){
@@ -96,9 +105,6 @@ export class Ride {
         return 'go'
       }
     }
-    if(this.hold&&this.leg&&cmds.length===1&&cmds[0]==='straight'){
-      this.hold=false;this.cruise=true;return 'go'
-    }
     const speed=cmds.find(c=>c==='fast'||c==='slow')
     if(cmds.length===1&&speed){this.speed=speed==='fast'?1.4:.65;this.hold=false;return speed}
     // Explicit turns can be chained. A landmark route is provisional, so a
@@ -108,6 +114,7 @@ export class Ride {
     const heading=replace?(this.leg?.d??this.d):this.heading
     const dest=plan(from,heading,this.blocked,cmds)
     if(!dest||dest.length+(replace?0:this.queue.length)>20)return 'invalid'
+    this.departing=false
     if(replace){this.queue=[];this.credits=[]}
     if(speed)this.speed=speed==='fast'?1.4:.65
     this.hold=false
@@ -124,6 +131,12 @@ export class Ride {
     if(!this.time){this.phase='lost';return 'timeout'}
     if(this.delay>0){this.delay=Math.max(0,this.delay-dt);return}
     if(this.hold||voiceBrake)return
+    if(this.departing){
+      this.departing=false
+      const next=neighbor(this.n,this.d,this.blocked)
+      if(next===null)return 'invalid'
+      this.queue.push(next);this.credits.push(false)
+    }
     if(!this.leg&&this.cruise&&!this.queue.length){
       const next=this.ahead
       if(next!==null){this.queue.push(next);this.credits.push(false)}

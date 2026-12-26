@@ -199,3 +199,8 @@ dialog .liveMic{position:sticky;top:0;z-index:2;margin:0 0 12px;background:#1222
 .mic.liveMic{background:#94edc3;box-shadow:0 3px #237569}
 .mic.liveMic svg{color:#12372d}
 @media(max-width:380px){.command{grid-template-columns:44px auto 1fr}.mic.liveMic{padding-inline:8px;gap:4px}.hud>div{padding-inline:2vw}}
+#repeat[hidden]{display:none}
+#repeat{flex:none;width:34px;height:34px;border-radius:50%;background:#ffffff20;color:#ffcf38}
+#audioNote{margin:8px 0;font-size:15px}
+dialog [data-act=repeat]{min-height:36px;margin-bottom:10px}
+.turn:disabled{opacity:.55;cursor:default}
