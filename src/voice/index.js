@@ -1,3 +1,6 @@
+import {fareIntent} from './fares.js'
+import {stopNow,backNow} from './language.js'
+import {actionsFor,shortcut,choosing} from './actions.js'
 import { parse, validCommands } from './commands.js'
 export { parse }
 
@@ -14,7 +17,9 @@ async function request(payload, signal) {
     ...options, cache: 'no-store', redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(payload ? 9500 : 3000)]),
   })
-  if (!res.ok) throw new Error(res.status === 429 ? 'Voice limit reached. Try typing.' : 'Voice unavailable. Try typing.')
+  if(res.status===422&&payload?.kind==='listen'&&'handsFree' in payload)return {text:''}
+  if (res.status===429)throw new Error("Voice limit reached. Try typing.")
+  if (!res.ok) throw new Error('Voice unavailable. Try typing.')
   return res.json()
 }
 
@@ -22,14 +27,23 @@ export async function available() {
   if (!['https:', 'http:'].includes(globalThis.location?.protocol)) return false
   if (!capability) {
     capability = request(null, new AbortController().signal)
-      .then(data => data.available === true)
+      .then(data => {if(!data.available)capability=null; return data.available === true})
       .catch(() => { capability = null; return false })
   }
   return capability
 }
 
-function local(text, context) {
-  const commands = parse(text)
+export function local(text, context) {
+  const action=shortcut(text,context.screen)
+  if(action===null)return {commands:[],clarify:true}
+  if(action)return {action}
+  if(context.screen&&!['playing','bargain'].includes(context.screen))return {commands:[]}
+  if(context.negotiating){
+    const fare=fareIntent(text)
+    if(fare)return {commands:fare}
+  }
+  if(!context.negotiating&&backNow(text))return {commands:['uturn']}
+  const commands = !context.negotiating&&stopNow(text)?['stop']:parse(text)
   return { commands: validCommands(commands, context.negotiating) ? commands : [] }
 }
 
@@ -39,10 +53,13 @@ export async function interpret(text, context) {
   if (turn?.id === id) return turn.promise
   turn?.controller.abort()
   turn = null
-  const fallback = local(text, context)
   if (typeof text !== 'string' || !text.trim() || text.length > 300) return { commands: [] }
+  const fallback = local(text, context)
+  if(context.screen==='playing' && fallback.commands?.length &&
+    !/\b(?:if|unless|instead|avoid|except|without|until|is|where|why|how|can i)\b|अगर|जर |कहाँ|कुठे|किती|कितना/i.test(text))return fallback
+  if(fallback.action||fallback.clarify||(context.negotiating&&fareIntent(text)))return fallback
   // Direct controls stay responsive and cost no chat tokens.
-  if (fallback.commands.length && !/\s/.test(text.trim())) return fallback
+  if ((!context.negotiating&&(stopNow(text)||backNow(text)))||fallback.commands[0]==='discount'||(fallback.commands.length && !/\s/.test(text.trim()))) return fallback
   const controller = new AbortController()
   const active = controller.signal
   const promise = available().then(async enabled => {
@@ -50,7 +67,8 @@ export async function interpret(text, context) {
     if (!enabled) return fallback
     const data = await request(payload, active)
     active.throwIfAborted()
-    return validCommands(data.commands, context.negotiating) ? data : fallback
+    if(actionsFor(context.screen).includes(data.action))return {action:data.action}
+    return validCommands(data.commands, context.negotiating) && (data.commands.length || !fallback.commands.length) ? data : fallback
   }).catch(() => {
     active.throwIfAborted()
     return fallback
@@ -67,6 +85,10 @@ async function toPCM(blob) {
   const audio = await decoder.decodeAudioData(await blob.arrayBuffer())
   const samples = audio.getChannelData(0).subarray(0, 8 * 16000)
   if (samples.length < 2400) throw new Error('Please speak a little longer.')
+  return encode(samples)
+}
+
+function encode(samples){
   const bytes = new Uint8Array(samples.length * 2)
   const view = new DataView(bytes.buffer)
   for (let i = 0; i < samples.length; i++) {
@@ -135,7 +157,7 @@ export async function listen() {
   }
 }
 
-export async function finish() {
+export async function finish(withLanguage=false) {
   if (!recorder) throw new Error('Tap the microphone to start.')
   const clip = recorder
   recorder = null
@@ -146,19 +168,23 @@ export async function finish() {
   if (!blob?.size) throw new Error('No speech captured. Try again.')
   const pcm = await toPCM(blob)
   signal.throwIfAborted()
-  const { text } = await request({ kind: 'listen', pcm }, signal)
+  const heard = await request({ kind: 'listen', pcm }, signal)
   signal.throwIfAborted()
-  return text
+  return withLanguage?heard:heard.text
 }
 
-function enablePlayback() {
+export function transcribe(samples,signal,screen){
+  return request({kind:'listen',handsFree:!choosing(screen),pcm:encode(samples)},signal)
+}
+export function talking(){return !!speaking?.source}
+export function enablePlayback() {
   try {
     speaker ??= new AudioContext()
     if (speaker.state === 'suspended') speaker.resume().catch(() => {})
   } catch { /* Captions remain available when audio is unsupported. */ }
 }
 
-function quiet() {
+export function quiet() {
   speaking?.controller.abort()
   speaking?.source?.stop()
   speaking = null

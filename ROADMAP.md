@@ -10,7 +10,7 @@ See README for current functionality and outstanding checks.
 
 ## Local checkpoint
 
-- Done — offline client, original 2.5D artwork, 16 junctions, smooth follow, three missions, bargaining, scripted closures, local scores and route recap. Playable with keyboard, touch or typed instructions.
+- Done — offline client, original 2.5D artwork, 64 junctions with continuous straight driving, smooth follow, three missions, bargaining, scripted closures, local scores and route recap. Playable with keyboard, touch or typed instructions.
 - Done — optional Sarvam adapter and microphone consent flow. Tested with mocked upstream data. No live credits used.
 - Passed — clean install, production build, Node test suite, a simulated run of the built client through all three missions, and visual review of SVG scenes at 1366×768 and 390×844.
 - Pending — browser layout, real-device frame rate, physical microphone and live speech round trip. The build environment rejected listening on localhost and browser launch. Run the browser suite on a host with loopback access and Chromium. Check the speaker toggle and permissions on Android and desktop. Separate street sound effects are absent.

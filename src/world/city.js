@@ -1,3 +1,5 @@
+import {side,places,xy as gridPoint} from '../game/roads.js'
+import {festoon} from './evening.js'
 // Static scenery, drawn in world units. Local block coordinates are 0..360.
 // The two facade matrices let a single shopfront face either visible street.
 const K = Math.sqrt(3) / 2
@@ -72,7 +74,7 @@ function definitions() {
     '<path fill="#78adb0" d="M1,3H14L1,16Z"/>'+rect(8,0,1.5,20,pale)+rect(-3,20,23,2,pale)+rect(-2,22,22,2,'#0002')
   return '<defs>'+leaves.map((cs,i)=>def('leaf'+i,crown(cs))).join('')+many(3,i=>def('tree'+i,tree(i)))+
     many(6,i=>def('person'+i,passenger(i)))+def('pot',planter)+def('lamp',lamp)+def('palm',palm())+
-    def('bike',scooter('#ca4325'))+def('moped',scooter('#326d80'))+def('tank',tank)+def('window',window)+'</defs>'
+    def('bike',scooter('#ca4325'))+def('moped',scooter('#326d80'))+def('tank',tank)+def('window',window)+def('cool',window.replace('#457981','#234464').replace('#78adb0','#427492'))+'</defs>'
 }
 
 function flags(a,b,height=11) {
@@ -114,7 +116,7 @@ function railway() {
   return s
 }
 
-function station() {
+function station(night) {
   const arch = (x) => `<g transform="translate(${x} 0)"><path d="M0,43V15A14,14 0 0 1 28,15V43Z" fill="#fff0ce"/><path d="M3,43V16A11,11 0 0 1 25,16V43Z" fill="#24393e"/>`+
     rect(6,19,16,24,'#395657')+rect(12,17,2,26,dark)+rect(3,15,21,2,'#b6a06f')+'</g>'
   const clock = circle(0,0,16,'#9f4b31')+circle(0,0,14.5,dark)+circle(0,0,12.5,ivory)+
@@ -141,6 +143,7 @@ function station() {
     top(248,91,47,31,166,teal)+many(20,i=>line('#54a59e',1,[248,94+i*8,47],[279,94+i*8,47]))+
     face(279,243,58,-1,rect(-1,-1,142,23,dark,2)+rect(1,1,138,19,'#ffce45',1)+label(70,16,16,ink,'NAVA NAGAR'))+
     face(154,257,61,1,rect(0,0,94,16,dark)+label(47,12,11,ivory,'STATION'))+
+    (night?face(279,247,41,-1,festoon(0,0,146,17))+face(153,257,45,1,festoon(0,0,94,10)):'')+
     use('pot',258,259,6)+use('person4',264,220,5)+use('person3',281,200)+
     box(279,205,0,5,8,8,'#ad4832','#77333a',coral)+use('person5',286,164)+use('lamp',292,121)+
     use('tree0',162,285,0,.83)+use('moped',178,287)+use('person1',211,274)+use('person0',222,270)+
@@ -158,7 +161,7 @@ function shop(x,y,w,name,color,accent,fruit=false) {
   })
   return cast(x,y-46,w,58,9)+box(x,y-46,0,w,46,52,color,accent,ivory)+
     face(x,y,52,1,rect(2,2,w-4,15,accent,1)+label(w/2,14,Math.min(12,w/name.length*1.32),ivory,name)+
-      rect(3,20,w-6,32,dark)+rect(6,23,w-12,28,ink)+
+      rect(3,20,w-6,32,dark)+rect(6,23,w-12,28,'night-shop')+
       many(6,i=>rect(8+i*6,30,4,6,[red,gold,teal][i%3],1))+rect(5,36,w-10,1,pale))+
     box(x-1,y-47,51,w+2,49,3,ivory,pale,ivory)+top(x+2,y-44,54,w-4,43,'#b1b3a1')+
     box(x+3,y+4,0,w-6,8,10,color,accent,pale)+
@@ -174,7 +177,7 @@ function highrise(x,y,w,d,floors,paint,name='') {
   const facade=(width,balcony)=>{
     const col=Math.floor(width/30)
     return many(floors,i=>
-      many(col,j=>`<use href="#md-window" x="${round((j+.5)*width/col-8)}" y="${i*36+8}"/>`)+
+      many(col,j=>`<use href="#md-${(i+j)%3===0?'cool':'window'}" x="${round((j+.5)*width/col-8)}" y="${i*36+8}"/>`)+
       rect(0,i*36,width,4,trim)+
       (balcony && i<floors-1?rect(3,i*36+21,width-6,9,'#214545')+
         many(col*3,j=>rect(4+j*round((width-7)/(col*3)),i*36+22,2,8,pale))+
@@ -382,21 +385,26 @@ function residential(index) {
     use('person'+second,193,280)+use('person3',279,171)+use('tree1',274,236,0,.83)
 }
 
-export function city() {
+export function city(night=false) {
   const blocks = {
     '-1,-1':busStop, '2,0':pump, '0,2':pitch, '3,1':busStop, '1,3':pump,
     '-1,0':station, '0,0':chaiBlock, '-1,1':snackBlock, '0,1':park,
-    '0,-1':hospital, '1,-1':college, '-1,2':society, '1,1':market, '2,2':mall
+    '1,1':park,'4,0':pitch,'4,3':busStop,'3,5':park,'5,6':pitch,'6,4':pump,
+    '0,5':busStop,'1,6':park,'6,2':park,'2,6':pump,'5,1':busStop,'2,3':pitch
+  }
+  for(const [name,draw] of Object.entries({hospital,college,society,market,mall})){
+    const [x,y]=gridPoint(places[name])
+    blocks[[x-1,y-1]]=draw
   }
   // Symbols keep the repeated buildings compact even when zoomed out.
   let s=definitions()+'<defs>'+many(7,i=>def('res'+i,residential(i)))+'</defs>'
-  for(let depth=-4;depth<=8;depth++) {
-    for(let i=-2;i<=4;i++) {
+  for(let depth=-4;depth<=2*side;depth++) {
+    for(let i=-2;i<=side;i++) {
       const j=depth-i
-      if(j < -2 || j>4)continue
+      if(j < -2 || j>side)continue
       const block=blocks[i+','+j]
-      s+=block ? at(i*360,j*360,0,block()) : use('res'+((i+1+5*(j+1)+7)%7),i*360,j*360)
+      s+=block ? at(i*360,j*360,0,block(night)) : use('res'+((i+1+5*(j+1)+7)%7),i*360,j*360)
     }
   }
-  return s
+  return night?s:s.replaceAll('night-shop',ink)
 }

@@ -9,3 +9,5 @@ const html=(await read('src/index.html')).replace('/*CSS*/',()=>css).replace('/*
 await mkdir('dist',{recursive:true})
 await writeFile('dist/index.html',html+'\n<!--\n'+licenses.join('\n')+'\n-->')
 console.log('Built dist/index.html • '+Math.round(Buffer.byteLength(html)/1024)+' KiB')
+
+await writeFile('dist/frames.js',await read('src/voice/frames.js'))

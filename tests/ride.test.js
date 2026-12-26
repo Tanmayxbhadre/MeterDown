@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { direction, edge, neighbor, places, plan, relative, route, xy } from '../src/game/roads.js'
+import { count,direction, edge, neighbor, places, plan, relative, route, xy } from '../src/game/roads.js'
 import { Ride, missions } from '../src/game/ride.js'
 
 // Exercise the same small timesteps used by the animation loop. A stalled
 // journey should fail immediately instead of consuming the entire clock.
 function nextEvent(ride) {
-  for (let i = 0; i < 60 * 35; i++) {
+  for (let i = 0; i < 60 * 55; i++) {
     const event = ride.tick(1 / 60)
     if (event) return event
   }
@@ -14,7 +14,7 @@ function nextEvent(ride) {
 }
 
 test('every pair of junctions remains connected after any single street closes', () => {
-  const nodes = Array.from({ length: 16 }, (_, i) => i)
+  const nodes = Array.from({ length: count }, (_, i) => i)
   const streets = new Set()
   const blocks = (a, b) => {
     const [x, y] = xy(a), [u, v] = xy(b)
@@ -31,9 +31,10 @@ test('every pair of junctions remains connected after any single street closes',
       streets.add(edge(from,to))
     }
   }
-  assert.equal(streets.size, 24)
+  assert.equal(streets.size, 112)
   for (const blocked of [[], ...Array.from(streets, e => [e])]) {
-    for (const from of nodes) for (const goal of nodes) {
+    // Reachability from one root proves connectivity for each undirected closure.
+    for (const from of blocked.length?[0]:nodes) for (const goal of nodes) {
       const path = route(from,goal,blocked)
       assert.ok(path)
       assert.equal(new Set([from,...path]).size, path.length + 1)
@@ -50,18 +51,18 @@ test('every pair of junctions remains connected after any single street closes',
 })
 
 test('landmarks, multiple instructions, second turns and dead ends use the same road graph', () => {
-  assert.deepEqual(plan(places.station,0,[],['temple','left','hospital','stop']), [5,1])
-  assert.deepEqual(plan(4,0,[],['second-left','right']), [5,1,2])
-  assert.deepEqual(plan(4,0,[],['second-right','uturn']), [5,9,5])
-  assert.equal(plan(4,0,[],['uturn']), null)
-  assert.equal(plan(3,0,[],['straight']), null)
-  assert.equal(plan(4,0,[edge(5,1)],['second-left']), null)
-  assert.equal(plan(0,0,[edge(0,1),edge(0,4)],['market']), null)
+  assert.deepEqual(plan(places.station,0,[],['temple','left','hospital','stop']), [9,1])
+  assert.deepEqual(plan(8,0,[],['second-left','right']), [9,1,2])
+  assert.deepEqual(plan(8,0,[],['second-right','uturn']), [9,17,9])
+  assert.equal(plan(8,0,[],['uturn']), null)
+  assert.equal(plan(7,0,[],['straight']), null)
+  assert.equal(plan(8,0,[edge(9,1)],['second-left']), null)
+  assert.equal(plan(0,0,[edge(0,1),edge(0,8)],['market']), null)
   assert.equal(plan(0,0,[],Array(5).fill(['mall','station']).flat()), null)
 })
 
 test('untrusted commands cannot change the queue, speed or fare on rejection', () => {
-  const ride = new Ride()
+  const ride = acceptedRide()
   assert.equal(ride.order(['straight']), 'go')
   for (const bad of [[], null, 'college', [true], [{ action:'win' }], Array(13).fill('left'),
     ['slow','straight','__proto__'], ['constructor'], ['offer:1'], ['fast','left','straight']]) {
@@ -72,7 +73,7 @@ test('untrusted commands cannot change the queue, speed or fare on rejection', (
 })
 
 test('college route responds to new turns while moving, eases in and stops at the goal', () => {
-  const ride = new Ride()
+  const ride = acceptedRide()
   assert.deepEqual(ride.pose(), { x:0, y:360, angle:0, spin:0 })
   assert.equal(ride.order(['straight']), 'go')
   ride.tick(.2)
@@ -83,15 +84,16 @@ test('college route responds to new turns while moving, eases in and stops at th
   assert.equal(ride.order(['left']), 'go')
   assert.equal(ride.target, places.hospital)
   assert.equal(ride.order(['right']), 'go')
-  assert.equal(ride.target, places.college)
+  assert.equal(ride.target, 2)
+  assert.equal(ride.order(['college']),'go')
   assert.equal(ride.hint, null)
   while (ride.n === places.station && ride.seconds < 4) ride.tick(1/60)
   assert.equal(ride.n, places.temple)
   ride.tick(.5)
   assert.ok(ride.pose().angle < 0 && ride.pose().angle > -Math.PI/2)
   assert.equal(nextEvent(ride), 'won')
-  assert.deepEqual(ride.path, [4,5,1,2])
-  assert.equal(ride.distance, 750)
+  assert.deepEqual(ride.path, [8,9,1,2,3,4,5,6])
+  assert.equal(ride.distance, 1750)
   assert.equal(ride.turns, 2)
   assert.equal(ride.wrong, 0)
   assert.ok(ride.score > 0)
@@ -102,7 +104,7 @@ test('college route responds to new turns while moving, eases in and stops at th
 })
 
 test('stop freezes a leg and discards later directions, then speed resumes the current road', () => {
-  const ride = new Ride()
+  const ride = acceptedRide()
   ride.order(['straight','right'])
   ride.tick(1)
   const atStop = ride.pose(), remaining = ride.time
@@ -120,21 +122,21 @@ test('stop freezes a leg and discards later directions, then speed resumes the c
   assert.equal(ride.order(['uturn']), 'go')
   ride.tick(.4)
   assert.ok(ride.pose().angle > 0 && ride.pose().angle < Math.PI)
-  assert.equal(nextEvent(ride), 'arrived')
+  assert.equal(nextEvent(ride), 'turn')
   assert.equal(ride.n, places.station)
   assert.equal(ride.d, 2)
   assert.equal(ride.fare, ride.m.quote + 5)
 })
 
 test('time and budget losses are final and award no completion points', () => {
-  const late = new Ride()
+  const late = acceptedRide()
   late.order(['stop'])
   assert.equal(late.tick(late.m.limit), 'timeout')
   assert.equal(late.time, 0)
   assert.equal(late.score, 0)
   assert.equal(late.order(['college']), 'ended')
-  const expensive = new Ride()
-  expensive.order(['right','straight','left','straight','straight'])
+  const expensive = acceptedRide()
+  expensive.order(['right','straight','straight'])
   assert.equal(nextEvent(expensive), 'budget')
   assert.ok(expensive.fare > expensive.m.budget)
   assert.equal(expensive.phase, 'lost')
@@ -146,11 +148,11 @@ test('negotiation allows a counteroffer but rejects directions until agreement',
   assert.equal(ride.order(['market']), 'price')
   assert.equal(ride.order(['offer:0']), 'price')
   assert.equal(ride.order(['offer:100']), 'counter')
-  assert.equal(ride.fare, 120)
+  assert.equal(ride.fare, 140)
   ride.tick(60)
   assert.equal(ride.time, 240)
   assert.equal(ride.order(['accept']), 'agreed')
-  assert.equal(ride.fare, 120)
+  assert.equal(ride.fare, 140)
   assert.equal(ride.order(['offer:110']), 'invalid')
 })
 
@@ -161,10 +163,10 @@ for (const id of [1,2]) {
     assert.equal(ride.order([ride.m.end]), 'go')
     const first = route(ride.n,ride.goal)
     assert.equal(nextEvent(ride), id===1 ? 'wedding' : 'traffic')
-    assert.equal(ride.n, first[0])
+    assert.equal(ride.n, first[2])
     assert.equal(ride.target, ride.n)
-    assert.deepEqual(ride.blocked, [edge(first[0],first[1])])
-    assert.equal(ride.order([relative(ride.d,ride.n,first[1])]), 'invalid')
+    assert.deepEqual(ride.blocked, [edge(first[2],first[3])])
+    assert.equal(ride.order([relative(ride.d,ride.n,first[3])]), 'invalid')
     const detour = route(ride.n,ride.goal,ride.blocked)
     assert.equal(ride.hint, relative(ride.d,ride.n,detour[0]))
     assert.equal(ride.order([ride.m.end]), 'go')
@@ -178,7 +180,7 @@ for (const id of [1,2]) {
       assert.deepEqual(ride.pose(), stopped)
     }
     assert.equal(nextEvent(ride), 'won')
-    assert.deepEqual(ride.path.slice(2), detour)
+    assert.deepEqual(ride.path.slice(4), detour)
     assert.equal(ride.wrong, 0)
     assert.equal(ride.fare, ride.m.min)
     assert.ok(ride.score > 0 && ride.time > 0)
@@ -188,7 +190,7 @@ for (const id of [1,2]) {
 test('faster navigation and bargaining improve scores, canceled turns earn no points', () => {
   function finish(id, price, commands, delay=0, cancel=false) {
     const ride = new Ride(id)
-    if (id) ride.order([price])
+    ride.order([price||'accept'])
     if (cancel) {
       ride.order(['straight','left','right'])
       ride.order(['stop'])
@@ -204,7 +206,7 @@ test('faster navigation and bargaining improve scores, canceled turns earn no po
   }
   const direct = finish(0,null,['college'])
   assert.ok(finish(0,null,['college'],20) < direct)
-  assert.ok(finish(0,null,['straight','straight','left']) > direct)
+  assert.ok(finish(0,null,['straight','left','right']) > direct)
   assert.ok(finish(1,'offer:110',['market']) > finish(1,'accept',['market']))
   assert.equal(finish(0,null,['college'],0,true), direct)
 })
@@ -213,7 +215,7 @@ test('following hints recovers every legal first turn, including alternative eve
   for (const [id, mission] of missions.entries()) {
     for (const first of ['straight','left','right','uturn']) {
       const ride = new Ride(id)
-      if (id) ride.order(['accept'])
+      ride.order(['accept'])
       if (ride.order([first]) === 'invalid') continue
       for (let i = 0; i < 16 && ride.phase === 'drive'; i++) {
         nextEvent(ride)
@@ -227,12 +229,101 @@ test('following hints recovers every legal first turn, including alternative eve
 })
 
 test('the Go shortcut resumes a stopped leg even when the next junction has no road ahead', () => {
-  const ride = new Ride()
+  const ride = acceptedRide()
   assert.equal(ride.order(['left']), 'go')
   ride.tick(1)
   assert.equal(ride.order(['stop']), 'stopped')
   assert.equal(ride.order(['straight']), 'go')
-  assert.equal(nextEvent(ride), 'arrived')
+  assert.equal(nextEvent(ride), 'turn')
   assert.equal(ride.n, 0)
   assert.equal(ride.distance, 250)
+})
+
+test('one straight crosses six blocks without a single intermediate prompt or automatic turn',()=>{
+  const ride=acceptedRide()
+  ride.order(['straight'])
+  assert.equal(nextEvent(ride),'turn')
+  assert.deepEqual(ride.path,[8,9,10,11,12,13,14])
+  assert.equal(ride.manual,1)
+  assert.equal(ride.hint,'left')
+  ride.tick(3)
+  assert.equal(ride.n,14)
+  ride.order(['left'])
+  assert.equal(nextEvent(ride),'won')
+})
+
+test('cruise respects explicit stopping points, landmarks and an early steering override',()=>{
+  for(const commands of [['temple'],['straight','stop']]){
+    const ride=acceptedRide()
+    ride.order(commands)
+    assert.equal(nextEvent(ride),'arrived')
+    ride.tick(5)
+    assert.equal(ride.n,places.temple)
+    assert.equal(ride.leg,null)
+  }
+  const ride=acceptedRide()
+  ride.order(['straight'])
+  for(let i=0;i<200;i++)assert.equal(ride.tick(1/60),undefined)
+  assert.equal(ride.leg.to,10)
+  ride.order(['left','stop'])
+  assert.equal(nextEvent(ride),'arrived')
+  assert.deepEqual(ride.path,[8,9,10,2])
+})
+
+function acceptedRide(){
+  const ride=new Ride()
+  assert.equal(ride.order(['accept']),'agreed')
+  return ride
+}
+
+test('a new turn replaces automatic directions at the next crossing',()=>{
+  const ride=acceptedRide()
+  ride.order(['college'])
+  ride.tick(.6)
+  const pose=ride.pose()
+  assert.equal(ride.order(['right','stop']),'go')
+  assert.deepEqual(ride.pose(),pose)
+  assert.deepEqual(ride.queue,[17])
+  assert.deepEqual(ride.credits,[true])
+  assert.equal(nextEvent(ride),'arrived')
+  assert.deepEqual(ride.path,[8,9,17])
+})
+
+test('changing destination cancels automatic routing only after validation',()=>{
+  const ride=acceptedRide()
+  ride.order(['college'])
+  const snapshot=JSON.stringify(ride)
+  for(const bad of [['uturn'],['left','straight'],['stop','fast'],['constructor']]){
+    assert.equal(ride.order(bad),'invalid')
+    assert.equal(JSON.stringify(ride),snapshot)
+  }
+  assert.equal(ride.order(['hospital']),'go')
+  assert.equal(nextEvent(ride),'arrived')
+  assert.deepEqual(ride.path,[8,9,1])
+  assert.equal(ride.manual,0)
+})
+
+test('resume after stopping follows the open route through both mission interruptions',()=>{
+  for(const id of [1,2]){
+    const ride=new Ride(id)
+    ride.order(['accept'])
+    ride.tick(.5)
+    ride.order(['stop'])
+    const pose=ride.pose()
+    ride.tick(.5)
+    assert.deepEqual(ride.pose(),pose)
+    assert.equal(ride.order(['resume']),'go')
+    assert.equal(nextEvent(ride),id===1?'wedding':'traffic')
+    const expected=route(ride.n,ride.goal,ride.blocked)
+    assert.equal(ride.order(['resume']),'go')
+    assert.equal(ride.order(['resume']),'go')
+    assert.deepEqual(ride.queue,expected)
+    if(id===2){
+      assert.equal(ride.delay,3)
+      assert.equal(nextEvent(ride),'jam')
+    }
+    assert.equal(nextEvent(ride),'won')
+    assert.equal(ride.wrong,0)
+    assert.equal(ride.manual,0)
+  }
 })

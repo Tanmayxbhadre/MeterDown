@@ -7,6 +7,10 @@ export async function serve(req,res){
   res.setHeader('Referrer-Policy','no-referrer')
   try {
     const path=(req.url||'/').split('?')[0]
+    if(path==='/frames.js'&&req.method==='GET'){
+      res.setHeader('Content-Type','text/javascript')
+      return res.end(await readFile(new URL('../dist/frames.js',import.meta.url)))
+    }
     if(path==='/api/voice')return await voice(req,res)
     if((path==='/'||path==='/index.html')&&req.method==='GET'){
       const page=await readFile(new URL('../dist/index.html',import.meta.url))

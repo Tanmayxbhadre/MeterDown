@@ -10,11 +10,18 @@
 <main id="game">
 <div id="stage" aria-hidden="true">
 <img alt="" id="world" draggable="false">
+<svg id="traffic" width="1" height="1" overflow="visible"></svg>
+<img alt="" id="buildings" draggable="false">
 <svg id="dynamic" width="1" height="1" overflow="visible">
 <polyline id="track" stroke="#ffdc58" opacity=".94" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 12" fill="none"/>
-<g id="traffic"></g><g id="roadblock"></g>
+<g id="roadblock"></g>
 <g id="pin"><circle r="25" fill="#ffce24" opacity=".34"/><path d="M0 0Q-22 -20 -22 -34a22 22 0 0 1 44 0Q22 -20 0 0Z" fill="#0d3936" stroke="#fff6d6" stroke-width="3"/><circle cy="-34" r="9" fill="#ffcf28"/></g>
-<g id="hero"></g>
+<defs>
+<radialGradient id="head"><stop stop-color="#fffde8"/><stop offset=".19" stop-color="#fff1b4" stop-opacity=".92"/><stop offset="1" stop-color="#ffb32f" stop-opacity="0"/></radialGradient>
+<linearGradient id="cone"><stop stop-color="#fff5ad" stop-opacity=".6"/><stop offset="1" stop-color="#ffbe44" stop-opacity="0"/></linearGradient>
+</defs>
+<g id="beam"><path fill="url(#cone)" d="M24 -6L126 -32Q140 0 126 32L24 6Z" opacity=".59"/><ellipse cx="67" rx="50" ry="13" fill="url(#head)" opacity=".3"/></g>
+<g id="hero"></g><g id="headlight"><circle r="14" fill="url(#head)"/></g>
 </svg>
 </div>
 <div class="light"></div>

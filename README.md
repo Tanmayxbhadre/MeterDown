@@ -25,24 +25,25 @@ For live voice, copy `.env.example` to `.env.local` if needed, set the server-on
 ## Give directions
 
 - Pick the driver language and press **Start ride**. Each direction is relative to the auto. The yellow route shows a suggestion.
-- Tap the microphone, read the consent screen and record a short direction. Tap again to send or wait eight seconds. Use the keyboard icon or Enter for text. With no credentials, text is parsed locally in English, Marathi, Hindi and common mixed phrases.
-- Arrow keys or WASD move one block. Down or S makes a U-turn. Space brakes and clears queued turns. Use Up to resume. Escape pauses, M opens the map and V toggles the mic.
-- Give several directions at once or name a landmark. Try “Seedha jao, phir left, then right” or “सरळ, डावीकडे, उजवीकडे”. A landmark follows a shortest legal path to that junction. The auto stops at the end of a command sequence.
+- Choose **Play by voice** and allow the microphone. Say “College”, bargain with “no” or a price, then say “go” or “ठीक आहे, चला” to accept and start moving. Say “left” at the turn. Say “replay” at results or “stop listening” to disconnect.
+- Tap **Talk to Raju** during a ride to enable hands-free or choose **Record once** for a single direction. Tap again to send or wait eight seconds. Use the keyboard icon or Enter for text. With no credentials, text is parsed locally in English, Marathi, Hindi and common mixed phrases.
+- Arrow keys or WASD steer at the next crossing. Down, S or “go back” cancels queued directions. Mid-block the auto returns to the previous crossing. Ask “Which way now?” for guidance. Space brakes and clears queued turns. Use Up for straight, or say “go” or tap **Resume ride** to follow the route. At a closure, say “reroute” or tap **Take detour**. Escape pauses, M opens the map and V toggles the mic.
+- Give several directions at once or name a landmark. Try “Seedha jao, phir left, then right” or “सरळ, डावीकडे, उजवीकडे”. A landmark follows a shortest legal path to that junction. After a direction, the auto cruises straight until a turn is needed. Name a landmark or finish with “stop” to hold at a specific crossing.
 - Named destinations help new players. Calling individual turns earns up to 1,200 extra points. Each step away from the shortest legal route adds ₹5. Exceeding the budget or running out of time ends the ride. Local high scores contain only the mission, time and points.
 
 | Ride | Route | Time | Budget | Example |
 | --- | --- | --- | --- | --- |
-| College ke liye late | Station → College | 3 min | ₹100 | Straight, straight, left |
+| College ke liye late | Station → College | 3 min | ₹100 | Agree on a fare, then left when prompted |
 | Market Madness | Society → Market | 4 min | ₹150 | Offer ₹100, accept the counter, then reroute at the baraat |
 | Last Local | Mall → Station | 3 min | ₹200 | Negotiate before heading out and watch for traffic |
 
 ## Code map
 
 - `src/world` generates isometric SVG blocks, road markings, passengers, stalls, the vehicle and moving traffic. The camera transforms a reusable city layer and updates the vehicle independently.
-- `src/game` owns the 16-junction road graph, breadth-first routes, command validation, movement curves, events, dialogue, time and scoring. Events are scripted for repeatable demos. Background traffic yields visually. There is no rigid-body simulation.
+- `src/game` owns the 64-junction road graph, breadth-first routes, command validation, movement curves, events, dialogue, time and scoring. Events are scripted for repeatable demos. Background traffic yields visually. There is no rigid-body simulation.
 - `src/main.js` coordinates input, animation, voice consent, pause and results. `src/ui.js` and `src/style.css` define the responsive interface. Language selection changes driver dialogue. The menus use English.
 - `src/voice` provides local parsing and microphone controls. `api/voice.js` handles the public Sarvam APIs from Node. Only allowlisted commands reach the ride logic.
-- `scripts/build.js` bundles the local game with esbuild. `scripts/server.js` serves only the game and its voice endpoint.
+- `scripts/build.js` bundles the local game with esbuild. `scripts/server.js` serves the game, its audio worklet and voice endpoint.
 
 ## Verification and release
 

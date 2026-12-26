@@ -1,14 +1,16 @@
 // Tiles numbered row-major. Headings run clockwise from east.
-export const places = {station:4, temple:5, college:2, market:10, hospital:1, society:12, mall:15, chai:8}
+export const side=8, count=side*side
+export const places = {station:8, temple:9, college:6, market:29, hospital:1, society:56, mall:63, chai:16}
 export const names = {station:'Railway Station', temple:'Temple', college:'College', market:'Market', hospital:'Hospital', society:'Society', mall:'Mall', chai:'Chai Tapri'}
 export const place = n => Object.keys(places).find(key=>places[key]===n) || 'junction'
-export const xy = n => [n%4, Math.floor(n/4)]
-export const edge = (a,b) => Math.min(a,b)*16+Math.max(a,b)
+export const xy = n => [n%side, Math.floor(n/side)]
+export const edge = (a,b) => Math.min(a,b)*count+Math.max(a,b)
+export const endpoints = e => [Math.floor(e/count),e%count]
 export const turns = ['straight','right','uturn','left']
-export const offsets = [1,4,-1,-4]
+export const offsets = [1,side,-1,-side]
 export function neighbor(n,d,blocked=[]) {
   const to=n+offsets[d]
-  if(!Number.isInteger(to)||to<0||to>15||Math.abs(n%4-to%4)>1||blocked.includes(edge(n,to))) return null
+  if(!Number.isInteger(to)||to<0||to>=count||Math.abs(n%side-to%side)>1||blocked.includes(edge(n,to))) return null
   return to
 }
 export const direction=(from,to)=>offsets.indexOf(to-from)

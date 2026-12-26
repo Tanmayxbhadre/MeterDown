@@ -32,7 +32,7 @@ test('offline routing handles short commands, landmarks, bargaining and mixed sc
     ['left '.repeat(9), []],
   ]
   for (const [text, result] of cases) assert.deepEqual(parse(text), result, text)
-  assert.deepEqual(plan(map.station, 0, [], parse('straight, left, right')), [5,1,2])
+  assert.deepEqual(plan(map.station, 0, [], parse('straight, left, right')), [9,1,2])
 })
 
 test('server command protocol rejects invalid moves and out-of-phase offers', () => {
@@ -52,7 +52,7 @@ test('offline play uses no network and respects the current game state', async t
   assert.equal(network.mock.callCount(), 0)
 })
 
-async function send(body, headers = {}, method = 'POST', stream = false) {
+async function send(body, headers = {}, method = 'POST', stream = false, handler = voice) {
   const req = Readable.from([Buffer.from(JSON.stringify(body))])
   Object.assign(req, {
     method, socket: { remoteAddress: '127.0.0.1' },
@@ -64,7 +64,7 @@ async function send(body, headers = {}, method = 'POST', stream = false) {
     setHeader(name, value) { this.headers[name] = value },
     end(data) { this.body = JSON.parse(data) },
   })
-  await voice(req,res)
+  await handler(req,res)
   assert.equal(res.headers['Cache-Control'], 'no-store')
   assert.equal(JSON.stringify(res.body).includes('mock-private-value'), false)
   return { status: res.statusCode, body: res.body }
@@ -209,4 +209,23 @@ test('shortcuts supersede pending commands and repeated driver replies reuse aud
   assert.equal(calls, 1)
   assert.equal(started, 2)
   assert.equal(stopped, 1)
+})
+
+test('speech metadata follows each turn and menu actions are scoped to the active screen', async t=>{
+  const key=process.env.SARVAM_API_KEY
+  process.env.SARVAM_API_KEY='mock-private-value'
+  t.after(()=>{if(key===undefined)delete process.env.SARVAM_API_KEY;else process.env.SARVAM_API_KEY=key})
+  const proxy=(await import('../api/voice.js?menus')).default
+  let reply={transcript:'कॉलेजला चला',language_code:'mr-IN'}
+  const service=t.mock.method(globalThis,'fetch',async()=>Response.json(reply))
+  const req={kind:'interpret',text:'कॉलेजला चला',context:{...context,screen:'home'}}
+  const heard=await send({kind:'listen',handsFree:true,pcm:Buffer.alloc(4800).toString('base64')},{},'POST',false,proxy)
+  assert.equal(heard.body.lang,'mr-IN')
+  assert.equal(service.mock.calls[0].arguments[1].body.get('mode'),'codemix')
+  for(const [action,status] of [['ride0',200],['share',502],['allow',502],['pause',502],['__proto__',502]]){
+    reply={choices:[{message:{content:JSON.stringify({action})}}]}
+    const result=await send(req,{},'POST',false,proxy)
+    assert.equal(result.status,status)
+    if(status===200)assert.deepEqual(result.body,{action})
+  }
 })

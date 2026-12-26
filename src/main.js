@@ -1,5 +1,11 @@
+import {speechTurns,wantsResume} from './voice/turns.js'
+import {replyHistory} from './game/dialogue.js'
+import {fareLine,fareLanguage,fareIntent} from './voice/fares.js'
+import {detector,openMic} from './voice/handsfree.js'
+import {promptFor} from './voice/prompts.js'
 import {Ride,missions} from './game/ride.js'
-import {say} from './game/lines.js'
+import {replyLanguage,requestedLanguage,stopNow,backNow} from './voice/language.js'
+import {say,reaction,conversation,routeReply} from './game/lines.js'
 import {names} from './game/roads.js'
 import * as voice from './voice/index.js'
 import {createView} from './world/view.js'
@@ -7,8 +13,31 @@ import {homeScreen,select,icon,round,btn,choose,hud,map,results,clock} from './u
 
 const $=id=>document.getElementById(id)
 const modal=$('modal'),ui=$('ui'),draw=createView()
-let ride=new Ride(),home=true,wide=false,sound=true,lang='en-IN',consent=false,ready=false
-let session=0,recordTimer,toastTimer,state='',previous='',repeat=0,screen='',lastTick=performance.now()
+let ride=new Ride(),home=true,wide=false,night=true,sound=true,lang='en-IN',consent=false,ready=false
+let session=0,recordTimer,toastTimer,state='',previous='',screen='',lastTick=performance.now()
+let fareLang, hands=null
+let canSpeak=replyHistory()
+function languageFor(text,detected){
+  lang=replyLanguage(text,detected,lang)
+  if(home||ride.phase==='bargain')fareLang=fareLanguage(text,detected,fareLang,lang)
+  if($('language'))$('language').value=lang
+}
+function bargain(text){
+  if(ride.phase!=='bargain'||home||modal.open)return false
+  const commands=fareIntent(text)
+  if(!commands)return false
+  previous=text
+  order(commands)
+  return true
+}
+function respond(text){
+  const answer=requestedLanguage(text)?reaction('language',lang):conversation(text,ride,lang)
+  if(!answer)return false
+  previous=text
+  message('chat',answer)
+  update()
+  return true
+}
 let scores=[]
 try{
   const saved=JSON.parse(localStorage.getItem('md-scores')||'[]')
@@ -23,12 +52,19 @@ function toast(message){
 }
 function interrupt(){
   session++
+  if(hands){
+    hands.turns.cancel()
+    hands.detect=null
+    hands.brake=false
+    hands.label=hands.ready?'Listening':'Starting…'
+  }
   clearTimeout(recordTimer)
   voice.cancel()
   state=''
   if($('command'))update()
 }
 function close(){
+  if(modal.open)interrupt()
   modal.close()
   screen=''
   lastTick=performance.now()
@@ -36,27 +72,32 @@ function close(){
 function dialog(name,body,back='close'){
   interrupt()
   screen=name
-  modal.innerHTML=round('close','Close',back)+body
+  modal.innerHTML=round('close','Close',back)+(hands?btn('hands','Listening','liveMic'):'')+body
   if(!modal.open)modal.showModal()
   modal.scrollTop=0
+  if(hands){showMic(hands.label);if(name!=='results')promptMenu()}
+  else if(name==='choose'&&home)modal.insertAdjacentHTML('beforeend',btn('hands',icon('mic',18)+'Play by voice','secondary full'))
 }
 function reset(){
   close();interrupt()
-  ride=new Ride();home=true;previous=''
-  ui.innerHTML=homeScreen(lang,sound)
+  fareLang=lang;ride=new Ride();home=true;previous=''
+  promptMenu()
+  ui.innerHTML=homeScreen(lang,sound,night)
 }
 function start(id){
   close();interrupt()
-  home=false;ride=new Ride(id);previous='';wide=false
+  home=false;ride=new Ride(id);previous='';wide=false;canSpeak=replyHistory()
   ui.innerHTML=hud(ride,wide)
   update()
   message(ride.phase==='bargain'?'price':'intro')
 }
 function message(event,override){
-  const offer=lang==='hi-IN'?'₹'+ride.deal+' लगेंगे। मंज़ूर?':lang==='mr-IN'?'₹'+ride.deal+' होतील. चालेल?':'₹'+ride.deal+' for the ride. Deal?'
-  const text=override||(event==='price'||event==='counter'?offer:say(event,lang))
+  const bargaining=['price','counter','agreed','clarify','final','belowMinimum'].includes(event)
+  const voiceLang=bargaining?(fareLang||lang):lang
+  let text=override||(bargaining?fareLine(ride,event,voiceLang):say(event,lang))
+  if(hands&&screen==='results')text+=' '+ride.score+' '+promptFor('results',lang)
   $('words').textContent=text
-  if(consent&&sound&&!state)void voice.speak(text,lang)
+  if(!['jam','returned','arrived'].includes(event)&&consent&&sound&&!state&&(screen==='results'||hands?.label!=='Hearing you')&&canSpeak(text,bargaining))void voice.speak(text,voiceLang)
 }
 function update(){
   if(home)return
@@ -67,21 +108,36 @@ function update(){
   const busy=state==='record'
   const mic=ui.querySelector('[data-act=mic]')
   mic.classList.toggle('recording',busy)
-  mic.innerHTML=icon(busy?'stop':'mic',27)
+  mic.innerHTML=icon(busy?'stop':'mic',23)+'<span>'+(busy?'Send':state?'Cancel':'Talk to Raju')+'</span>'
   mic.setAttribute('aria-label',busy?'Finish recording':'Talk to Raju')
+  if(hands&&!modal.open)showMic(hands.label)
   const hint=ride.hint
+  const follow=$('follow')
+  if(follow){
+    follow.hidden=!!(ride.leg&&!ride.hold||ride.queue.length||ride.cruise||ride.delay)
+    follow.textContent=ride.hold?'Resume ride':ride.blocked.length?'Take detour':'Follow route'
+  }
   const status={record:'Listening… Tap to send',wait:'Getting ready…',thinking:'Asking Raju…'}[state]
-  $('guidance').innerHTML=status||(ride.phase==='bargain'?'Raju asks ₹'+ride.deal:
-    ride.hold?'Stopped · ↑ to resume':ride.delay?'Traffic · '+Math.ceil(ride.delay)+'s':
+  $('guidance').innerHTML=status||(ride.phase==='bargain'?(ride.deal===ride.m.min?'Say go · ₹':'Raju asks ₹')+ride.deal:
+    ride.hold?'Stopped':ride.leg?.returning?'Turning back':ride.delay?'Traffic · '+Math.ceil(ride.delay)+'s':
     !hint?'Heading to '+names[ride.m.end]:
+    ride.cruise&&hint==='straight'?'Cruising':
     (ride.leg||ride.queue.length?'Then ':'Next ')+icon(hint,18)+(hint==='uturn'?'U-turn':hint))
   const transcript=$('transcript')
   transcript.textContent=previous;transcript.hidden=!previous
 }
-function order(commands,reply){
+function order(commands){
   const phase=ride.phase,code=ride.order(commands)
   if(phase!==ride.phase||code==='counter')ui.innerHTML=hud(ride,wide)
-  message(code==='go'&&repeat++%2?'again':code,code==='go'?reply:undefined)
+  const turn=commands.length===1&&['straight','left','right','uturn'].includes(commands[0])?commands[0]:null
+  let event=code
+  if(code==='price')event='clarify'
+  if(code==='final'&&commands[0]?.startsWith('offer:'))event='belowMinimum'
+  let answer=turn?reaction(turn,lang):routeReply(commands,ride,lang)
+  if(commands[0]==='resume'&&ride.target===ride.goal){
+    answer=ride.blocked.length?reaction('detour',lang):routeReply([ride.m.end],ride,lang)
+  }
+  message(event,code==='go'?answer:undefined)
   update()
 }
 function pause(){
@@ -92,10 +148,10 @@ function pause(){
 function help(){
   dialog('help',`<small>Passenger guide</small><h2>How to play</h2>
   <div class="tips">
-  <p>${icon('route')}<span>Follow the yellow dots. Directions are relative to Raju’s auto. Each turn moves one block.</span></p>
-  <p>${icon('mic')}<span>Tap the mic to talk, then tap again to send. Try “Seedha jao, phir left, then right.”</span></p>
+  <p>${icon('route')}<span>Follow the yellow dots. Directions are relative to Raju’s auto. Say straight once to cruise until a turn is needed. Name a destination to follow the whole route.</span></p>
+  <p>${icon('mic')}<span>Choose Play by voice or tap Talk to Raju for hands-free play. Say “pause”, “resume” or “stop listening”. Say “go” to resume or take a detour. Try “Seedha jao, phir left, then right.”</span></p>
   <p>${icon('type')}<span>Type a direction or landmark. Arrow keys or WASD steer, ↓ turns around, Space stops. Press Enter to type.</span></p>
-  <p>${icon('fare')}<span>Make an offer on rides 2 and 3. Each wrong turn costs ₹5. Calling turns yourself earns bonus points.</span></p>
+  <p>${icon('fare')}<span>Say no to bargain, name your price or say “go” to accept and start driving. Each wrong turn costs ₹5. Calling turns yourself earns bonus points.</span></p>
   </div>${btn('close','Got it','primary full')}`)
 }
 function input(show=true){
@@ -103,36 +159,70 @@ function input(show=true){
   if(show)$('input').focus()
   else $('input').blur()
 }
-async function command(text){
+async function command(text,detected){
   text=text.trim()
   if(!text){interrupt();return}
   interrupt()
   input(false)
-  const id=session,context={lang,at:ride.here,destination:ride.m.end,negotiating:ride.phase==='bargain',fare:ride.fare,previous}
-  previous=text
-  state='thinking';update()
-  try {
-    const result=consent?await voice.interpret(text,context):{commands:voice.parse(text)}
-    if(id===session){state='';order(result.commands,result.driverResponse)}
-  }catch{if(id===session){state='';order(voice.parse(text))}}
+  const id=session
+  await dispatch(text,detected,()=>id!==session,true)
+}
+async function dispatch(text,detected,stale,manual=false){
+  const where=voiceScreen()
+  languageFor(text,detected)
+  const inRide=where==='playing'||where==='bargain'
+  if(where==='playing'){
+    const immediate=stopNow(text)?'stop':backNow(text)?'uturn':wantsResume(text)?'resume':null
+    if(immediate){previous=text;order([immediate]);return}
+  }
+  if(bargain(text)||inRide&&respond(text))return
+  if(requestedLanguage(text)){promptMenu();return}
+  const context={screen:where,lang,at:ride.here,destination:ride.m.end,negotiating:ride.phase==='bargain',fare:ride.fare,previous:home?'':previous}
+  if(manual){state='thinking';update()}
+  const result=consent?await voice.interpret(text,context):voice.local(text,context)
+  if(stale())return
+  if(manual){state='';update()}
+  const key=result.action
+  if(key==='disconnect'){
+    if(hands)endHands('Voice off')
+    else {consent=false;interrupt();toast('Voice off')}
+  }else if(key==='quiet'||key==='unmute'){
+    sound=key==='unmute'
+    if(!sound)interrupt()
+    if(home)ui.innerHTML=homeScreen(lang,sound,night)
+    else if(screen==='pause')pause()
+    else toast(sound?'Driver voice on':'Driver voice off')
+  }else if(key==='night'||key==='day'){
+    if(night!==(key==='night'))action('light')
+  }else if(key==='recap')modal.querySelector('details').open=true
+  else if(key==='begin')action('ride'+shared)
+  else if(key)action(key)
+  else if(inRide){previous=text;order(result.commands)}
+  else if(where==='choose')retryChoice()
+  else promptMenu()
 }
 async function microphone(){
   if(state==='record'){
     clearTimeout(recordTimer)
     const id=session
     state='thinking';update()
-    try{const text=await voice.finish();if(id===session)await command(text)}
+    try{const heard=await voice.finish(true);if(id===session)await command(heard.text,heard.lang)}
     catch{if(id===session){interrupt();toast('Couldn’t hear that. Try typing.');input()}}
     return
   }
   if(state){interrupt();return}
   if(!ready){
+    const id=session
+    ready=await voice.available()
+    if(id!==session)return
+  }
+  if(!ready){
     dialog('offline',`<small>Local play</small><h2>Voice is offline</h2><p>Use the keyboard or touch controls. For Sarvam voice, configure the server key and open the game on localhost or HTTPS.</p>${btn('manual','Type directions','primary full')}`)
     return
   }
   if(!consent){
-    dialog('consent',`<small>Sarvam AI</small><h2>Talk to Raju?</h2><p>After you tap the mic, up to 8 seconds of audio go to Sarvam. Directions, your previous instruction and driver replies may also be sent for interpretation and speech. MeterDown doesn’t save recordings.</p>
-    <div class="stack">${btn('allow','Allow and record','primary')}${btn('manual','Keep playing locally','link')}</div>`)
+    dialog('consent',`<small>Sarvam AI</small><h2>Talk to Raju?</h2><p>Hands-free listens across screens and sends speech, including nearby voices, to Sarvam in clips up to 8 seconds. Tap × to stop. It switches off after 45 seconds of inactivity or when you leave the tab. Single recording sends one clip up to 8 seconds. Directions, your previous instruction and driver replies may also be sent for interpretation and speech. MeterDown doesn’t save recordings.</p>
+    <div class="stack">${btn('enableHands','Enable hands-free','primary')}${btn('allow','Record once','secondary')}${btn('manual','Keep playing locally','link')}</div>`)
     return
   }
   interrupt();input(false)
@@ -172,17 +262,18 @@ function showCopy(text){
   box.textContent=text;box.style.userSelect='text'
 }
 function action(key){
-  if(['left','straight','right','uturn','stop','accept'].includes(key)){
+  if(['left','straight','right','uturn','stop','accept','discount'].includes(key)){
     interrupt();previous='';order([key]);return
   }
   switch(key){
     case 'missions':dialog('choose',choose(),'home');break
     case 'ride0':case 'ride1':case 'ride2':start(Number(key.at(-1)));break
     case 'help':help();break
+    case 'light':night=!night;ui.innerHTML=homeScreen(lang,sound,night);break
     case 'sound':
       sound=!sound
       if(!sound)interrupt()
-      if(home)ui.innerHTML=homeScreen(lang,sound)
+      if(home)ui.innerHTML=homeScreen(lang,sound,night)
       else pause()
       if(home)toast(sound?'Driver voice on · Tap the mic during a ride to connect':'Driver voice off')
       break
@@ -194,9 +285,24 @@ function action(key){
     case 'restart':start(ride.id);break
     case 'map':dialog('map','<small>Nava Nagar</small><h2>Street map</h2>'+map(ride)+'<p>Yellow shows the suggested route. Green shows your ride. Red marks a closure.</p>'+btn('close','Back to ride','primary full'));break
     case 'zoom':wide=!wide;ui.querySelector('aside').lastElementChild.outerHTML=round(wide?'plus':'minus',wide?'Zoom in':'Zoom out','zoom');break
-    case 'bargain':case 'type':interrupt();input(!$('command').classList.contains('typing'));break
-    case 'mic':void microphone();break
+    case 'type':interrupt();input(!$('command').classList.contains('typing'));break
+    case 'hands':
+      if(!home&&!hands){close();action('mic');break}
+      if(hands){endHands('Voice off');break}
+      dialog('handsConsent',`<small>Hands-free play</small><h2>Talk to Raju</h2>
+      <p>Say “College”, “बाज़ार चलो” or “स्टेशनला चला”. Speak naturally and pause to send. Raju can reply in English, Hindi or Marathi.</p>
+      <p>The mic stays active across screens. Sarvam receives detected speech (including nearby voices) in clips up to 8 seconds, commands, prior context and replies. We don’t save audio.</p>
+      <p>Tap × or say “stop listening”. Voice turns off when you leave the tab or after 45 seconds without a command.</p>
+      <div class="stack">${btn('enableHands','Enable microphone','primary')}${btn('missions','Use buttons instead','link')}</div>`)
+      break
+    case 'enableHands':void beginHands();break
+    case 'mic':
+      if(hands)endHands('Voice off')
+      else if(state)void microphone()
+      else {consent=false;void microphone()}
+      break
     case 'allow':consent=true;close();void microphone();break
+    case 'resume':interrupt();previous='';order(['resume']);break
     case 'manual':close();input();break
     case 'share':case 'challenge':void share(key==='challenge');break
   }
@@ -207,8 +313,8 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('change',e=>{
   if(e.target.id==='language'){
-    lang=e.target.value
-    if(!home) $('words').textContent=say(ride.phase==='bargain'?'price':'intro',lang)
+    lang=e.target.value;fareLang=lang
+    if(!home) $('words').textContent=ride.phase==='bargain'?fareLine(ride,'price',lang):say('intro',lang)
   }
 })
 document.addEventListener('submit',e=>{
@@ -222,6 +328,7 @@ modal.addEventListener('cancel',e=>{
   else close()
 })
 document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='BUTTON'&&e.key==='Enter')return
   if(modal.open||e.repeat||e.altKey||e.metaKey||e.ctrlKey||e.target.tagName==='SELECT')return
   if(home){
     if(e.key==='Enter'&&e.target.tagName!=='BUTTON')action('missions')
@@ -232,21 +339,28 @@ document.addEventListener('keydown',e=>{
   if(key){e.preventDefault();action(key)}
 })
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&!modal.open&&!home)pause()
+  if(document.hidden){
+    endHands()
+    if(!modal.open&&!home)pause()
+  }
 })
+window.addEventListener('pagehide',()=>endHands())
 function frame(t){
+  refreshHands(t)
   const dt=Math.max(0,(t-lastTick)/1000)
   lastTick=t
   if(!modal.open&&!home){
     const before=ride.time,waiting=Math.ceil(ride.delay),length=ride.path.length
-    const event=ride.tick(dt)
+    // Freeze the mission clock too while waiting for a recording or transcription.
+    const waitingForSpeech=hands?.brake||state==='record'||state==='thinking'
+    const event=waitingForSpeech?undefined:ride.tick(dt)
     if(event||before!==ride.time||Math.ceil(ride.delay)!==waiting||ride.path.length!==length)update()
     if(event){
       if(['won','lost'].includes(ride.phase))finish(event)
       else message(event)
     }
   }
-  if(!modal.open)draw(ride,home,wide,t,Math.min(.1,dt))
+  if(!modal.open)draw(ride,home,wide,t,Math.min(.1,dt),night)
   requestAnimationFrame(frame)
 }
 reset()
@@ -264,3 +378,133 @@ document.addEventListener('focusout',()=>{ui.style.bottom='0px'})
 const shared=new URLSearchParams(location.search).get('ride')
 if(['0','1','2'].includes(shared))dialog('challenge','<small>Friend challenge</small><h2>'+missions[shared].title+'</h2>'+btn('ride'+shared,'Start challenge','primary full'))
 requestAnimationFrame(frame)
+
+// Hands-free sessions stay opt-in and never survive a hidden tab.
+function voiceScreen(){
+  return screen||(home?'home':ride.phase==='bargain'?'bargain':'playing')
+}
+function showMic(label){
+  const button=modal.open?modal.querySelector('.liveMic'):ui.querySelector(home?'[data-act=hands]':'[data-act=mic]')
+  if(!button)return
+  button.classList.add('liveMic')
+  button.setAttribute('aria-label',label+' · Stop listening')
+  button.innerHTML=icon('mic',18)+'<span>'+label+'</span>'+icon('close',16)
+}
+function endHands(note){
+  if(!hands)return
+  hands.turns.cancel()
+  hands.controller.abort()
+  hands=null
+  consent=false
+  interrupt()
+  modal.querySelector('.liveMic')?.remove()
+  if(home)ui.innerHTML=homeScreen(lang,sound,night)
+  else ui.querySelector('[data-act=mic]')?.classList.remove('liveMic')
+  if(note){
+    if(modal.open){
+      if(screen==='choose'&&home)modal.insertAdjacentHTML('beforeend',btn('hands','Reconnect microphone','secondary full'))
+      const info=document.createElement('p')
+      info.textContent=note
+      modal.append(info)
+    }else toast(note)
+  }
+}
+function promptMenu(){
+  const text=promptFor(voiceScreen(),lang)
+  if(hands?.ready&&sound&&text)void voice.speak(text,lang)
+}
+async function beginHands(){
+  close();interrupt()
+  if(!home)input(false)
+  consent=true
+  voice.enablePlayback()
+  const current=hands={turns:speechTurns(),controller:new AbortController(),label:'Starting…',ready:false}
+  showMic(current.label)
+  const fail=()=>{if(hands===current)endHands('Voice stopped. Check mic permission and your connection.')}
+  try{
+    if(!await voice.available()){
+      if(hands===current)endHands('Voice offline. Check the server key or play with buttons.')
+      return
+    }
+    if(hands!==current)return
+    await openMic(current.controller.signal,frames=>{
+      if(hands!==current||!current.ready)return
+      const driving=voiceScreen()==='playing'
+      if(state||$('command')?.classList.contains('typing')){
+        current.after=performance.now()+90
+        current.detect=null
+        return
+      }
+      if(performance.now()<current.after)return
+      current.detect??=detector(driving)
+      const clip=current.detect(frames,voice.talking())
+      if(clip==='speech'){
+        if(current.label!=='Hearing you'){
+          current.turns.cancel()
+          voice.cancel()
+          current.brake=driving
+        }
+        current.label='Hearing you'
+      }
+      else if(clip){
+        const signal=current.turns.begin()
+        current.label='Thinking…'
+        current.detect=null
+        void handleSpeech(current,clip,signal)
+      }else if(!current.turns.pending)current.label='Listening'
+    },fail)
+    if(hands!==current)return
+    current.ready=true
+    current.last=performance.now()
+    current.after=current.last
+    if(home&&!modal.open)action('missions')
+    else if(!modal.open&&!home&&ride.phase==='bargain')message('price')
+    else promptMenu()
+  }catch{fail()}
+}
+function retryChoice(){
+  const line=promptFor('retry',lang)
+  const heading=modal.querySelector('h2')
+  heading.textContent='1 College · 2 Bazaar · 3 Station'
+  heading.style.fontSize='18px'
+  if(sound)void voice.speak(line,lang)
+}
+async function handleSpeech(current,clip,signal){
+  const id=session,where=voiceScreen()
+  const stale=()=>signal.aborted||hands!==current||session!==id||voiceScreen()!==where
+  try{
+    const heard=await voice.transcribe(clip,signal,where)
+    if(stale())return
+    current.errors=0
+    if(!heard.text){
+      current.missed=(current.missed||0)+1
+      if(current.missed>=3)endHands('No clear speech. Tap the mic to reconnect.')
+      else if(where==='choose')retryChoice()
+      else toast('Couldn’t hear that. Still listening…')
+      return
+    }
+    current.missed=0
+    current.last=performance.now()
+    current.brake=false
+    await dispatch(heard.text,heard.lang,stale)
+  }catch(error){
+    if(stale())return
+    current.errors=(current.errors||0)+1
+    if(error?.message?.includes('limit reached'))endHands(error.message)
+    else if(current.errors>=2)endHands('Speech unavailable. Reconnect or use the controls.')
+    else if(where==='choose')retryChoice()
+    else toast('Connection issue. Still listening…')
+  }finally{
+    if(current.turns.finish(signal)){
+      current.brake=false
+      current.label='Listening'
+    }
+  }
+}
+function refreshHands(t){
+  if(!hands)return
+  if(hands.ready&&t-hands.last>45000)return endHands('Voice off after 45 seconds without a command')
+  const label=voice.talking()?'Raju speaking':$('command')?.classList.contains('typing')?'Mic paused':hands.label
+  const button=modal.open?modal.querySelector('.liveMic'):ui.querySelector(home?'[data-act=hands]':'[data-act=mic]')
+  if(button&&button.textContent!==label)showMic(label)
+}

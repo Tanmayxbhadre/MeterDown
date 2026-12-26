@@ -1,10 +1,12 @@
+import {side} from '../game/roads.js'
+import {evening} from './evening.js'
 import {city} from './city.js'
 const k=.8660254
 export const project=(x,y)=>[(x-y)*k,(x+y)*.5]
 const at=(x,y,body)=>`<g transform="translate(${x},${y})">${body}</g>`
 const rect=(x,y,w,h,color,r=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${color}"/>`
 export const svg=(body,box)=>`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${box}">${body.replaceAll(' href=', ' xlink:href=')}</svg>`
-export function streets(){
+export function roadSurface(){
   let p=''
   p+=`<defs><pattern id="paving" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#f2d6ac"/><path d="M0 18V0H18" stroke="#dbb996" fill="none" stroke-width="1"/></pattern>
     <pattern id="kerb" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="28" height="28" fill="#383f46"/><rect width="14" height="28" fill="#ffc553"/></pattern>
@@ -20,11 +22,15 @@ export function streets(){
     <circle cx="193" cy="-25" r="6" fill="#4c555e" stroke="#848586" stroke-width="1"/>
     <path d="M190 -29v8m3 -9v10m3 -9v8" stroke="#797c7e"/>
     </g></defs>`
-  let plane=rect(-850,-850,2900,2900,'#626975')
-  for(let i=-2;i<5;i++)for(let j=-2;j<5;j++){
+  let plane=rect(-850,-850,(side+4)*360,(side+4)*360,'#626975')
+  for(let i=-2;i<=side;i++)for(let j=-2;j<=side;j++){
     plane+=at(i*360,j*360,'<use href="#island"/><use href="#span"/><use href="#span" transform="rotate(90)"/>')
   }
-  return p+`<g transform="matrix(${k} .5 ${-k} .5 0 0)">${plane}</g>`+city()
+  return p+`<g transform="matrix(${k} .5 ${-k} .5 0 0)">${plane}</g>`
+}
+export function streets(night=false){
+  const scene=roadSurface()+city(night)
+  return night?evening(scene):scene
 }
 
 export const barrier=`<ellipse rx="30" ry="7" fill="#2e292f" opacity=".3"/>

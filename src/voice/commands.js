@@ -1,3 +1,4 @@
+import {backNow} from './language.js'
 // Shared protocol. The navigation graph still has final say over every turn.
 export const languages = ['en-IN', 'hi-IN', 'mr-IN']
 export const places = ['station','temple','college','market','hospital','society','mall','chai']
@@ -9,7 +10,7 @@ export function validCommands(commands, negotiating) {
   if (!Array.isArray(commands) || commands.length > 8) return false
   if (negotiating && commands.length > 1) return false
   return commands.every(word => typeof word === 'string' &&
-    (negotiating ? word === 'accept' || offer.test(word) : roadWords.includes(word)))
+    (negotiating ? word === 'accept' || word === 'discount' || offer.test(word) : roadWords.includes(word)))
 }
 
 const synonyms = {
@@ -42,6 +43,7 @@ const amount = new Map([['sau',100], ['hundred',100], ['सौ',100], ['शं�
 // Deliberately small grammar for offline mode. Ambiguity is safer than a guessed turn.
 export function parse(text) {
   if (typeof text !== 'string' || text.length > 300) return []
+  if(backNow(text))return ['uturn']
   const tokens = text.normalize('NFC').toLowerCase()
     .replace(/[०-९]/g, n => String(n.charCodeAt(0)-2406))
     .replace(/['’]/g,'').replace(/\bu[ -]turn\b|यू[ -]?टर्न/g,'uturn')
@@ -59,6 +61,8 @@ export function parse(text) {
     i++
   }
 
+  const phrase=tokens.join(' ')
+  if(!/\d/.test(phrase)&&/^(?:(?:please|bhai|भाई|भाऊ|थोड़ा|थोडे|थोडं|thoda) )*(?:reduce (?:it|the fare|the price)|lower (?:it|the fare|the price)|make it cheaper|a little less|कम कर(?:ो|ना| दीजिए)?|कमी करा|kam kar(?:o)?|kami kara)(?: a little| a bit| please| ना| na)?$/.test(phrase))return ['discount']
   const prices = tokens.filter(t => /^\d+$/.test(t) || amount.has(t))
   const actions = tokens.map(t => words.get(t)).filter(Boolean)
   if (prices.length) {
