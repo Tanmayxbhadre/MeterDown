@@ -12,6 +12,8 @@ Guide Raju through Nava Nagar, a fictional town inspired by Mumbai, Navi Mumbai 
 
 [Play MeterDown](https://meterdown-drab.vercel.app) without an account. Choose **Play by voice** and allow microphone access, or use **Start ride** for keyboard and touch controls.
 
+[Watch the 96-second demo](https://meterdown-drab.vercel.app/MeterDown.mp4). This narrated replay uses the game engine, scripted inputs and synthesized voices.
+
 ## Sarvam products
 
 - **Saaras v4** transcribes player speech, including code-mixed directions.
