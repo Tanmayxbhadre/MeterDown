@@ -330,3 +330,12 @@ test('command length and numeric fare boundaries are enforced without coercion',
   }
   assert.equal(validCommands(['discount','accept'], true), false)
 })
+
+test('offline text parsing refuses multiple prices, unsafe direction guesses and oversized input', () => {
+  for (const phrase of ['offer:0','offer:1000','100 or 200','50 60','50 left','no straight','left before the temple', ' '.repeat(301)+'left']) {
+    assert.deepEqual(parse(phrase), [], phrase.slice(0, 100))
+  }
+  assert.deepEqual(parse('भाई ९९९ में चलो'), ['offer:999'])
+  assert.deepEqual(parse('₹1'), ['offer:1'])
+  assert.deepEqual(parse(null), [])
+})
