@@ -114,3 +114,20 @@ test('a turn back during a traffic delay replaces the pending route immediately'
   assert.equal(ride.leg.to,previous)
   assert.equal(ride.delay,0)
 })
+
+test('language requests override recognition hints but conditional mentions do not', async () => {
+  const { requestedLanguage } = await import('../src/voice/language.js')
+  for (const [text, lang] of [
+    ['Please speak in English!', 'en-IN'],
+    ['राजू हिंदी में बोलो।', 'hi-IN'],
+    ['मराठीमध्ये बोला', 'mr-IN'],
+  ]) assert.equal(requestedLanguage(text), lang)
+  for (const text of ['Do not speak English', 'Can you speak Marathi?', 'Hindi or Marathi']) {
+    assert.equal(requestedLanguage(text), undefined)
+  }
+  for (const lang of ['en-IN','hi-IN','mr-IN']) {
+    for (const word of ['left','right','stop','college','42']) {
+      assert.equal(replyLanguage(word, 'en-IN', lang), lang)
+    }
+  }
+})
