@@ -145,3 +145,13 @@ test('cross-script Raju chalo retains the current Hindi negotiation',()=>{
   assert.equal(fareLanguage(phrase,'gu-IN','hi-IN','hi-IN'),'hi-IN')
   assert.notDeepEqual(fareIntent('રાજુ, ચલો નહીં'),['accept'])
 })
+
+test('fare audio suppresses all earlier offers but normal speech can repeat after the recent window', () => {
+  const speak = replyHistory()
+  assert.equal(speak('Offer ₹70', true), true)
+  for (const line of ['Next left', 'Going straight', 'At the temple', 'We are moving']) assert.ok(speak(line))
+  assert.equal(speak('Offer ₹70!', true), false)
+  assert.equal(speak('Next left.'), true)
+  assert.equal(speak('Next left!'), false)
+  assert.equal(replyHistory()('Offer ₹70', true), true)
+})
