@@ -138,3 +138,10 @@ test('refusals and conditional instructions never count as a plain go-ahead',()=
     assert.notDeepEqual(fareIntent(text),['accept'])
   }
 })
+
+test('cross-script Raju chalo retains the current Hindi negotiation',()=>{
+  const phrase='રાજુ, ચલો.'
+  assert.deepEqual(fareIntent(phrase),['accept'])
+  assert.equal(fareLanguage(phrase,'gu-IN','hi-IN','hi-IN'),'hi-IN')
+  assert.notDeepEqual(fareIntent('રાજુ, ચલો નહીં'),['accept'])
+})

@@ -51,3 +51,8 @@ test('all three missions accept a counteroffer, stop mid-block, resume, clear de
     assert.equal(r.wrong,0)
   }
 })
+
+test('explicit resume works with merged speech tokens',()=>{
+  for(const text of ['ResumeRide.', 'resume ride', 'resume the ride'])assert.ok(wantsResume(text))
+  for(const text of ['do not resume ride', 'can I resume ride later', 'हा.'])assert.equal(wantsResume(text),false)
+})

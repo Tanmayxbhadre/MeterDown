@@ -44,6 +44,7 @@ function clean(text){
 }
 export function fareLanguage(text,detected,prior,base){
   const q=clean(text)
+  if(q==='રાજુ ચલો'&&prior==='hi-IN')return prior
   if(/[\u0a80-\u0aff]/.test(q))return 'gu-IN'
   if(/[\u0980-\u09ff]/.test(q))return 'bn-IN'
   if(/[\u0b80-\u0bff]/.test(q))return 'ta-IN'
@@ -59,7 +60,7 @@ export function fareLanguage(text,detected,prior,base){
 function departure(q){
   const request=q.replace(/^(?:(?:okay|ok|yes|fine|alright|please|raju|bhai|haan|theek hai|thik hai|thik ahe|theek aahe|ho|ठीक आहे|ठीक है|हो|हा|हाँ|अच्छा|राजू|दादा|भैया|भाई|चालेल) )+/,'')
     .replace(/ (?:now|please|raju|bhai|भाई|भैया|राजू|दादा)$/,'')
-  return /^(go ahead|let s go|lets go|start the ride|start ride|निघूया|निघा|चलिये|चलिए|पुढे चला|आगे चलो|चला मग|ચાલો|চলুন|போகலாம்)$/.test(request)||
+  return /^(રાજુ ચલો|go ahead|let s go|lets go|start the ride|start ride|निघूया|निघा|चलिये|चलिए|पुढे चला|आगे चलो|चला मग|ચાલો|চলুন|போகலாம்)$/.test(request)||
     /^(?:(?:go|गो|chalo|chala|चलो|चला|जाओ|जा) *)+$/.test(request)
 }
 export function fareIntent(text){

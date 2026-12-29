@@ -25,7 +25,7 @@ export function speechTurns(){
 export function wantsResume(text){
   const q=text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim()
     .replace(/^(?:(?:raju|please|राजू|भैया|दादा|भाई|bhai) )+/,'')
-  return /^(?:go(?: go)*|resume|continue|keep going|reroute|take (?:the |a )?detour|follow (?:the )?route|chalo|chala|चलो|चला|पुढे चला|आगे चलो|दुसऱ्या रस्त्याने जा|दूसरे रास्ते से चलो|पर्यायी मार्ग घ्या|निघा)$/.test(q)
+  return /^(?:go(?: go)*|resume(?: ?(?:the )?ride)?|continue|keep going|reroute|take (?:the |a )?detour|follow (?:the )?route|chalo|chala|चलो|चला|पुढे चला|आगे चलो|दुसऱ्या रस्त्याने जा|दूसरे रास्ते से चलो|पर्यायी मार्ग घ्या|निघा)$/.test(q)
 }
 
 // Do not let a generic acknowledgement authorize a fare or restart the engine.
