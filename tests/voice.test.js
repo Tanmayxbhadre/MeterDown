@@ -317,3 +317,16 @@ test('destination keyterms are excluded from the bargaining and driving recordin
     assert.equal(service.mock.calls.at(-1).arguments[1].body.has('keyterms'),screen==='choose')
   }
 })
+
+test('command length and numeric fare boundaries are enforced without coercion', () => {
+  assert.equal(validCommands(Array(8).fill('straight'), false), true)
+  assert.equal(validCommands(Array(9).fill('straight'), false), false)
+  for (const word of ['offer:1', 'offer:999']) {
+    assert.equal(validCommands([word], true), true)
+    assert.equal(validCommands([word], false), false)
+  }
+  for (const word of ['offer:01','offer:-1','offer:1.5','offer:1e2','offer:1000','offer: 50','offer:५०','accept ']) {
+    assert.equal(validCommands([word], true), false, word)
+  }
+  assert.equal(validCommands(['discount','accept'], true), false)
+})
