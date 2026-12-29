@@ -339,3 +339,18 @@ test('offline text parsing refuses multiple prices, unsafe direction guesses and
   assert.deepEqual(parse('₹1'), ['offer:1'])
   assert.deepEqual(parse(null), [])
 })
+
+test('non-POST methods and cross-site requests never contact Sarvam', async t => {
+  const original = process.env.SARVAM_API_KEY
+  process.env.SARVAM_API_KEY = 'mock-private-value'
+  t.after(() => {
+    if (original === undefined) delete process.env.SARVAM_API_KEY
+    else process.env.SARVAM_API_KEY = original
+  })
+  const upstream = t.mock.method(globalThis, 'fetch', () => { throw Error('Unexpected network') })
+  const body = {kind:'interpret',text:'Take the next left.',context}
+  assert.equal((await send(body, {}, 'PUT')).status, 405)
+  assert.equal((await send(body, {'sec-fetch-site':'cross-site'})).status, 403)
+  assert.equal((await send(body, {'sec-fetch-site':'same-site'})).status, 403)
+  assert.equal(upstream.mock.callCount(), 0)
+})
