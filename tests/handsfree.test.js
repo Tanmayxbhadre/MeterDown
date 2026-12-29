@@ -143,3 +143,19 @@ test('a missing worklet falls back to a live microphone and releases on cancella
   assert.equal(stopped,true)
   assert.equal(node.onaudioprocess,null)
 })
+
+test('screen action lists are independent and never grant microphone or sharing privileges', () => {
+  const screens = ['home','choose','challenge','scores','playing','bargain','pause','map','help','results']
+  for (const screen of screens) {
+    const original = actionsFor(screen)
+    assert.ok(original.includes('disconnect'))
+    assert.ok(original.includes('quiet'))
+    assert.equal(original.length, new Set(original).size)
+    assert.ok(!original.some(action => /share|enable|permission/i.test(action)))
+    original.push('share')
+    assert.ok(!actionsFor(screen).includes('share'))
+  }
+  assert.equal(shortcut('play again','playing'), undefined)
+  assert.equal(shortcut('show map','bargain'), undefined)
+  assert.deepEqual(actionsFor('unknown-screen'), [])
+})
