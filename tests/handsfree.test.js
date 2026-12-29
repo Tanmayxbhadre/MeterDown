@@ -159,3 +159,23 @@ test('screen action lists are independent and never grant microphone or sharing 
   assert.equal(shortcut('show map','bargain'), undefined)
   assert.deepEqual(actionsFor('unknown-screen'), [])
 })
+
+test('consecutive resampled frames retain independent sample data', async () => {
+  const {frameConverter} = await import('../src/voice/handsfree.js')
+  for (const rate of [16000, 48000]) {
+    const output = []
+    const convert = frameConverter(rate, frame => output.push(frame))
+    const scale = rate / 16000
+    const one = new Float32Array(512 * scale).fill(.25)
+    const two = new Float32Array(512 * scale).fill(-.5)
+    convert(one.subarray(0, 113))
+    convert(one.subarray(113))
+    convert(two)
+    assert.equal(output.length, 2)
+    assert.notEqual(output[0].buffer, output[1].buffer)
+    assert.ok(output[0].every(value => value === .25))
+    assert.ok(output[1].every(value => value === -.5))
+    one.fill(0)
+    assert.equal(output[0][0], .25)
+  }
+})
