@@ -352,3 +352,20 @@ test('a stop at a blocked crossing can be released without forcing an illegal tu
   assert.equal(ride.hold,false)
   assert.equal(ride.order([ride.hint]),'go')
 })
+
+test('landmark identifiers are unique and every mission starts within its legal budget', () => {
+  assert.equal(new Set(Object.values(places)).size, Object.keys(places).length)
+  for (const [id, mission] of missions.entries()) {
+    assert.ok(Object.hasOwn(places, mission.start))
+    assert.ok(Object.hasOwn(places, mission.end))
+    assert.notEqual(mission.start, mission.end)
+    assert.ok(mission.min > 0 && mission.min < mission.quote && mission.quote <= mission.budget)
+    assert.ok(Number.isSafeInteger(mission.limit) && mission.limit > 0)
+    const ride = new Ride(id)
+    assert.equal(ride.n, places[mission.start])
+    assert.equal(ride.goal, places[mission.end])
+    assert.equal(ride.time, mission.limit)
+    assert.equal(ride.fare, mission.quote)
+    assert.equal(neighbor(ride.n, mission.dir) !== null, true)
+  }
+})
