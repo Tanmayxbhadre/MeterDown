@@ -27,3 +27,18 @@ test('only the game and voice endpoint are served',async()=>{
   assert.equal(status.headers['Cache-Control'],'no-store')
   assert.doesNotMatch(status.body,/key|secret|transcript/i)
 })
+
+test('security headers cover unknown routes and private-file requests with query strings', async () => {
+  for (const path of ['/.env.local?debug=1','/HANDOFF.md?download=1','/docs/MeterDown.mp4','/some-file']) {
+    const response = await get(path)
+    assert.equal(response.status, 404)
+    assert.equal(response.headers['X-Content-Type-Options'], 'nosniff')
+    assert.equal(response.headers['Referrer-Policy'], 'no-referrer')
+    assert.match(response.headers['Permissions-Policy'], /microphone=\(self\)/)
+    assert.match(response.headers['Permissions-Policy'], /camera=\(\)/)
+    assert.match(response.headers['Permissions-Policy'], /geolocation=\(\)/)
+  }
+  const status = await get('/api/voice?health=1')
+  assert.equal(status.status, 200)
+  assert.equal(status.headers['Cache-Control'], 'no-store')
+})
