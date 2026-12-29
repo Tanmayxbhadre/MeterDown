@@ -369,3 +369,18 @@ test('landmark identifiers are unique and every mission starts within its legal 
     assert.equal(neighbor(ride.n, mission.dir) !== null, true)
   }
 })
+
+test('shortest route to the current junction is empty and street keys are symmetric', async () => {
+  const { endpoints } = await import('../src/game/roads.js')
+  for (let n = 0; n < count; n++) {
+    assert.deepEqual(route(n, n), [])
+    for (let d = 0; d < 4; d++) {
+      const next = neighbor(n, d)
+      if (next === null) continue
+      const key = edge(n, next)
+      assert.equal(key, edge(next, n))
+      assert.deepEqual(endpoints(key), [Math.min(n, next), Math.max(n, next)])
+    }
+  }
+  assert.equal(route(0, 1, [edge(0, 1), edge(0, 8)]), null)
+})
